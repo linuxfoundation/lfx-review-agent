@@ -356,7 +356,7 @@ export function historyScope(
   return { mode: "delta", from: latest.commit_id, to: head };
 }
 
-export function commentClass(c: Comment) {
+export function commentClass(c: Pick<Comment, "body">) {
   const body = markerText(c.body);
   for (const [kind, pattern] of [
     ["excluded", /<!-- lfx-review-agent:excluded rule=\S+ -->/],
@@ -384,6 +384,12 @@ type Eligibility = {
   summary?: Comment;
 };
 
+export function overSizeLimit(pr: Pr): boolean {
+  return (pr.additions ?? 0) + (pr.deletions ?? 0) > MAX_DIFF_LINES ||
+    (pr.changed_files ?? 0) > MAX_FILES ||
+    (pr.review_comments ?? 0) > MAX_REVIEW_COMMENTS;
+}
+
 export function eligibility(
   kind: string,
   time: string | undefined,
@@ -396,12 +402,7 @@ export function eligibility(
   const reviews = decodeOwn(reviewHistory, reviewerLogin);
   if (kind === "re-review" || !time || !Number.isFinite(Date.parse(time)))
     return { action: "delegate" };
-  if (
-    (pr.additions ?? 0) + (pr.deletions ?? 0) > MAX_DIFF_LINES ||
-    (pr.changed_files ?? 0) > MAX_FILES ||
-    (pr.review_comments ?? 0) > MAX_REVIEW_COMMENTS
-  )
-    return { action: "delegate" };
+  if (overSizeLimit(pr)) return { action: "delegate" };
   const own = comments
     .filter((c) => c.user?.login === reviewerLogin)
     .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id);

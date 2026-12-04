@@ -19,7 +19,7 @@ jobs:
     name: Agent Version Check
     runs-on: ubuntu-latest
     steps:
-      - name: Require a version bump when PROMPT.md or guild.yaml changes
+      - name: Check reviewer and operations agent versions
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -34,6 +34,53 @@ jobs:
           # list the old path in previous_filename.
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | .filename, (.previous_filename // empty)')
+          # Keep the watched files and package fields in sync with controller/stage-operations.sh.
+          ops_changed=false
+          if grep -qxE 'controller/(review-operations\.ts|metadata\.ts|preflight\.ts|stage-operations\.sh|OPERATIONS\.md|tsconfig\.json)' <<< "$files"; then
+            ops_changed=true
+          fi
+          package_inputs() {
+            gh api "repos/$1/contents/$3?ref=$2" -H "Accept: application/vnd.github.raw" |
+              jq -ecS 'del(.name, .version, .packages[""].name, .packages[""].version)
+                | if .scripts then del(.scripts.test, .description) else . end' || {
+                  echo "::error file=$3::Could not read package inputs at $2 in $1." >&2
+                  return 1
+                }
+          }
+          for path in controller/package.json controller/package-lock.json; do
+            if ! "$ops_changed" && grep -Fxq "$path" <<< "$files"; then
+              before=$(package_inputs "$REPO" "$BASE_SHA" "$path")
+              after=$(package_inputs "$HEAD_REPO" "$HEAD_SHA" "$path")
+              if [[ "$before" != "$after" ]]; then
+                ops_changed=true
+              fi
+            fi
+          done
+          if "$ops_changed" || grep -qx 'guild.yaml' <<< "$files"; then
+            ops_pin() {
+              local manifest
+              manifest=$(gh api "repos/$1/contents/guild.yaml?ref=$2" \
+                -H "Accept: application/vnd.github.raw") || return 1
+              ruby -ryaml -e '
+                pins = Array(YAML.safe_load(STDIN.read)["sub_agents"]).select { |a| a["name"] == "linux-foundation~lfx-review-operations" }
+                abort "Duplicate operations agent pin" if pins.size > 1
+                puts pins.first&.fetch("version")
+              ' <<< "$manifest"
+            }
+            base_ops=$(ops_pin "$REPO" "$BASE_SHA")
+            head_ops=$(ops_pin "$HEAD_REPO" "$HEAD_SHA")
+            stage=$(gh api "repos/$HEAD_REPO/contents/controller/stage-operations.sh?ref=$HEAD_SHA" \
+              -H "Accept: application/vnd.github.raw")
+            staged=$(sed -nE 's/^ops_version=([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' <<< "$stage")
+            if [[ ! "$head_ops" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$head_ops" != "$staged" ]]; then
+              echo "::error::The operations version in guild.yaml must match ops_version in controller/stage-operations.sh."
+              exit 1
+            fi
+            if "$ops_changed" && [[ -n "$base_ops" ]] && ! printf '%s\n%s\n' "$base_ops" "$head_ops" | sort -V -C -u; then
+              echo "::error::Bump the operations version above $base_ops for changes to the staged agent."
+              exit 1
+            fi
+          fi
           if ! grep -qxE 'PROMPT\.md|guild\.yaml' <<< "$files"; then
             echo "PROMPT.md and guild.yaml are unchanged; no bump needed."
             exit 0

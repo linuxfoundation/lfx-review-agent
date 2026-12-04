@@ -18,7 +18,6 @@ integrations:
       - lfx_one_github_pulls_list_commits
       - lfx_one_github_pulls_list_reviews
       - lfx_one_github_pulls_list_review_comments
-      - lfx_one_github_pulls_create_review
       - lfx_one_github_issues_list_comments
       - lfx_one_github_issues_create_comment
       - lfx_one_github_issues_update_comment
@@ -34,5 +33,7 @@ integrations:
       - lfx_one_github_search_issues
       - lfx_one_github_issues_add_labels
       - lfx_one_github_issues_remove_label
-sub_agents: []
+sub_agents:
+  - name: linux-foundation~lfx-review-operations
+    version: "0.1.2"
 builtins: []

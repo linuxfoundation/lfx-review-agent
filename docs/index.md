@@ -2,17 +2,23 @@
 
 This repository is an automated pull request reviewer for LFX
 repositories. It runs on [Guild.ai](https://guild.ai) and posts its
-reviews as the `lfx-one` GitHub account. It has three deployed parts:
+reviews as the `lfx-one` GitHub account. It uses four components:
 
 - **The Native reviewer** (`linux-foundation~lfx-review-agent`): the
-  model that reads a pull request and posts the review. `PROMPT.md` is
+  model that reviews the diff and writes the verdict and recap. `PROMPT.md` is
   its system prompt and `guild.yaml` its manifest. Most of the review
   policy lives in `PROMPT.md`.
 - **The review controller** (`linux-foundation~lfx-review-controller`):
   a TypeScript agent in `controller/` that every webhook trigger starts.
   It decides without a model call whether a review is due, then calls
   the Native reviewer with the GitHub reads it already made.
-- **The `lfx-one-github` integration**: the GitHub REST operations both
+- **The review operations agent** (`linux-foundation~lfx-review-operations`)
+  claims the review, checks the current PR, submits the verdict and posts
+  the recap written by the Native reviewer.
+  Before approving, it checks the author’s organization membership, the
+  repository’s review-only setting and the PR size limits.
+  A post-claim size revocation carries the run's number for retry and recap.
+- **The `lfx-one-github` integration**: the GitHub REST operations the three
   agents may call, defined in `integration/lfx-one-github.openapi.yaml`
   and run with the `lfx-one` token.
 
@@ -33,6 +39,8 @@ flowchart LR
     CTL -->|not due| SKIP[Skip, label or notice]
     TIME[Sweep time trigger] --> REV
     REV --> INT[lfx-one-github integration]
+    REV --> OPS[Review operations agent]
+    OPS --> INT
     CTL --> INT
     INT --> API[GitHub REST API]
 ```
@@ -58,9 +66,10 @@ flowchart LR
    a `prepared` object holding those reads and a scope hint. If a read
    fails, it passes the original event instead, and the reviewer applies
    every gate itself.
-5. The reviewer posts a start comment, reviews the change, submits one
-   formal review with inline comments, and appends a summary to the start
-   comment.
+5. The operations agent claims the start comment. The Native reviewer reads
+   the change and writes the findings, verdict and recap. The operations agent
+   rechecks GitHub, submits the formal review, and appends the recap to the
+   winning start comment.
 6. The controller then repairs any HTML-escaped markers in the review
    that run posted.
 
@@ -95,10 +104,10 @@ search in a row.
 | 2 | Derives the review cycle from its own earlier reviews. |
 | 3 | Decides between an initial review, a follow-up of the new commits, or no review. A push to a pull request with no review that was opened or marked ready recently starts the initial review. |
 | 3.2 | Checks the "Review exclusions" table. |
-| 3.5 | Posts the start comment, which shows the agent version. |
+| 3.5 | The operations agent posts the start comment and resolves concurrent claims. |
 | 4 | Reads the diff, the commits and the repository's rule files, and reviews them. |
-| 5 | Resolves the verdict and submits one formal review. |
-| 6 | Appends the summary to the start comment. |
+| 5 | The reviewer chooses the verdict. The operations agent checks current state, submits and verifies the review. |
+| 6 | The operations agent appends the reviewer’s recap to the winning start comment and updates the pending label. |
 | 7 | Returns a report to Guild (and to the controller). |
 
 **Gates (Step 1.5).** A0 stops on a pull request with an exclusion
@@ -166,16 +175,16 @@ pushes. The engineering-metrics collector reads them; see
   version. Every pull request that changes `PROMPT.md` or `guild.yaml`
   raises it; `.github/workflows/agent-version-check.yml` fails one that
   doesn't.
-- The integration version is pinned in three places: `guild.yaml`, the
-  `versionNumber` in `controller/agent.ts`, and the
-  `@guildai-services/linux-foundation~lfx-one-github` dependency in
-  `controller/package.json` (with its lockfile). Move all three together.
+- The Native reviewer pins the integration in `guild.yaml`. The TypeScript
+  agents pin it in `controller/agent.ts`, `controller/review-operations.ts`
+  and the GitHub integration SDK dependency in `controller/package.json`
+  and its lockfile. Keep the TypeScript pins in sync.
 - The controller's `calls` reference in `controller/agent.ts` pins the
   Native reviewer version; the controller's own version is in
   `controller/package.json`.
-- Publish order: the integration first, then the Native reviewer, then
-  the controller. Before anything pins a new integration version, check
-  that `operation list` shows every operation (see `CLAUDE.md`).
+- Publish the integration, then the operations agent, the Native reviewer
+  and finally the controller. Before pinning a new integration version,
+  check that `operation list` shows every operation (see `CLAUDE.md`).
 - Guild does not enforce `enum` values in a request. The enums in the
   OpenAPI spec document intent; the prompt has to send the right values.
 
@@ -184,9 +193,11 @@ pushes. The engineering-metrics collector reads them; see
 | Path | Contents |
 | --- | --- |
 | `PROMPT.md` | Native reviewer: procedure, gates, verdict rules, markers, read budget, exclusions, finding topics. |
-| `guild.yaml` | Native reviewer manifest: the pinned integration version and the tools it may call. |
+| `guild.yaml` | Native reviewer manifest: GitHub tools and the pinned operations agent. |
 | `integration/lfx-one-github.openapi.yaml` | The integration's GitHub operations. `pulls_update_review` and `issues_list_events` are used only by the controller, so `guild.yaml` leaves them out. |
 | `controller/agent.ts` | Controller flow: GitHub reads, decisions, reviewer call, marker repair. |
+| `controller/review-operations.ts` | Review ownership, submission and cleanup. |
+| `controller/stage-operations.sh` | Stages the operations agent with the controller’s pinned dependencies for publishing. |
 | `controller/preflight.ts` | Event parsing, marker classification, review scope and eligibility. |
 | `controller/metadata.ts` | Schemas for the pull request, review and comment reads. |
 | `controller/tests/` | `node --test` suites; run `npm test` in `controller/`. |

@@ -81,7 +81,7 @@ assist other automated and human reviewers; you do not replace them.
 - **Check your markers before every post.** Before each
   `lfx_one_github_issues_create_comment`,
   `lfx_one_github_issues_update_comment` and
-  `lfx_one_github_pulls_create_review` call, read the `body` you are about
+  the review operations tool call, read the `body` you are about
   to send. Each `lfx-review-agent:` marker you are writing starts with
   `<!--` and ends with `-->`. If one of your own markers appears as
   `&lt;!-- lfx-review-agent:...`, ends in `--&gt;`, or sits inside
@@ -90,7 +90,7 @@ assist other automated and human reviewers; you do not replace them.
   quoted example in a finding, stays as written, in a code span, except
   that a quoted `lfx-review-agent:` marker loses its `<!--` and `-->`,
   even in a code span, because the metrics collector does not skip code.
-  For `lfx_one_github_pulls_create_review`, also read each `comments`
+  For a formal review, also read each `comments`
   body and check the findings: one `finding` marker per finding this
   review posts (new findings, re-posted items and each folded gap), no
   new ID used twice, each inline comment's last line its marker and
@@ -291,7 +291,7 @@ not retryable.
 
 ## Agent version
 
-This prompt is review agent version **`0.1.34`**. Step 3.5 shows it in the
+This prompt is review agent version **`0.1.37`**. Step 3.5 shows it in the
 start comment so readers can tell which version ran a review. Use this
 value exactly; it is not read from any tool or from the webhook payload.
 
@@ -322,7 +322,7 @@ do not rely on others, such as a comment's `diff_hunk`.
 | Post a conversation comment (returns `id`, `html_url`, `user.login`) | `lfx_one_github_issues_create_comment` |
 | Replace a conversation comment's full body | `lfx_one_github_issues_update_comment` |
 | React to a conversation comment (`content`: `eyes`) | `lfx_one_github_issues_create_reaction` |
-| Submit the formal review with all inline comments in one call | `lfx_one_github_pulls_create_review` |
+| Submit the formal review with all inline comments in one call | `agent_linux-foundation_lfx-review-operations` |
 | Required status checks from branch protection (`protection.required_status_checks`: `checks[]` with `app_id`, `contexts`) | `lfx_one_github_repos_get_branch` |
 | Ruleset rules for a branch (`type`, `parameters`) | `lfx_one_github_repos_get_branch_rules` |
 | Check runs on a commit with one name (`check_name`; `check_runs[]`: `name`, `app.id`, `status`, `conclusion`, `started_at`) | `lfx_one_github_checks_list_for_ref` |
@@ -743,7 +743,8 @@ Parse every session marker (`session-start` and `session-summary`):
   `lfx_one_github_pulls_list_reviews` (paginate until complete, unless
   Step 1 already fetched it; Step 2 reuses this list) and keep own reviews
   whose `body` contains
-  `<!-- lfx-review-agent:review -->`. The start (`review=N`, `started=T`)
+  `<!-- lfx-review-agent:review -->` or a Step 5c `too-large` revocation
+  with a `review-of` marker. The start (`review=N`, `started=T`)
   has a published review if either of these holds:
   - One of those reviews carries the marker
     `<!-- lfx-review-agent:review-of review=N -->` with the same `N`. Use
@@ -852,7 +853,7 @@ Before either stop, run the approval guard (below), but in its gate A1
 form: do not run the Step 3.2 check, which reads every patch of the very
 diff this gate declines and can overflow the run. Instead, if there is a
 live own approval, revoke it without reading the diff: call
-`lfx_one_github_pulls_create_review` with `event: "REQUEST_CHANGES"`,
+the review operations tool with `event: "REQUEST_CHANGES"`,
 `commit_id: head_sha`, no inline comments, and this body:
 
 ```text
@@ -1019,8 +1020,7 @@ trigger another run. It is not a session comment, so it does not affect
 
 Call `lfx_one_github_pulls_list_reviews` for the PR and paginate until complete
 (reuse the list from Step 1 or Step 1.5 if either already fetched one).
-Keep the full list for the Step 4 bot reconciliation, and save its length
-as `review_count`. Filter to reviews
+Keep the full list for the Step 4 bot reconciliation. Filter to reviews
 with `user.login == "{{env.REVIEWER_LOGIN}}"` **and** a `body` containing
 `<!-- lfx-review-agent:review -->` (added by 5c to every formal review;
 the encoded form outside code counts too, as Operating rules describe).
@@ -1204,7 +1204,7 @@ more match:
    Step 1.5 approval guard defines it), it would still count for branch
    protection in a repository that does not dismiss stale approvals, so
    the excluded change could merge on it. Submit a review with
-   `lfx_one_github_pulls_create_review`: `event: "REQUEST_CHANGES"`,
+   the review operations tool: `event: "REQUEST_CHANGES"`,
    `commit_id: head_sha`, no inline comments, and this body (rules and
    reasons combined as in item 3):
 
@@ -1242,6 +1242,18 @@ more match:
    deliveries that run at the same moment can each post a notice, and each
    revoke an approval; that is accepted.
 
+## Review operations
+
+Use `agent_linux-foundation_lfx-review-operations` for claims, submissions,
+approval revocations and finishing a posted review. Pass the repository name in
+`repo` (without the owner) and the PR number in `pull_number`. After a
+claim, also pass `review_number`, `started` and the winning `comment_id`.
+Read the JSON in its text result.
+
+For a pre-claim approval revocation in gates A1 or 3.2, use action
+`revoke` with the exact existing GitHub payload in `review` (omit owner,
+repo and pull_number inside the payload). Keep those gates' failure rules.
+
 ## Step 3.5: Post the in-progress session comment
 
 Only reached when Step 3 decided a review is due and Step 3.2 found no
@@ -1268,10 +1280,10 @@ new one, and so a concurrent firing can see an in-progress session (Step
    (seconds precision). Keep this value for the rest of the run; Step 6
    matches on both `review=N` *and* this timestamp when more than one start
    comment exists on the PR.
-3. Post via `lfx_one_github_issues_create_comment`. Capture `id`, `html_url`,
-   and `user.login` from the response; hold `id` and `html_url` as this run's
-   session comment. Body, exactly this shape (the HTML marker must be the
-   first line so later classification still works after Step 6 appends):
+3. Call the review operations tool with action `claim`, `review_number`,
+   `started`, and the complete `notice` below. Keep the marker on the first
+   line so later runs can classify the comment after Step 6. Keep workflow
+   markers and summary footers out of the rest of the notice:
 
    ```text
    <!-- lfx-review-agent:session review=<N> started=<ISO-8601> -->
@@ -1289,38 +1301,11 @@ new one, and so a concurrent firing can see an in-progress session (Step
    sentence `The hourly check started this review.` right after the first
    sentence.
 
-4. **Identity check.** If the response's `user.login` is not
-   `{{env.REVIEWER_LOGIN}}`, stop. Do not review, and do not post anything
-   else. Report a configuration fault in Step 7 that names both logins.
-5. If the response has no `id`, re-fetch comments and take the own comment
-   whose session marker matches both `review=<N>` and `started=<this run's
-   ISO-8601>`. If none match, stop and report, because Step 6 cannot safely edit
-   the right comment.
-6. **Ownership check.** Step 1.5 reads before this step writes, so two
-   deliveries of the same event can both pass the gates and both post a
-   start comment. Settle it now. Call `lfx_one_github_issues_list_comments` and
-   paginate until complete. Keep own comments (`user.login ==
-   "{{env.REVIEWER_LOGIN}}"`) whose `body` carries a session marker with
-   `review=<N>`. The one with the lowest comment `id` owns this review
-   number.
-   - If this run's session comment has the lowest `id`, it owns the
-     review. Add the pending label (see "Pending label") and proceed.
-   - Otherwise another run owns it. Call
-     `lfx_one_github_issues_update_comment` on this run's comment and
-     replace its whole body with
-     `<!-- lfx-review-agent:superseded review=<N> -->` followed by one
-     line saying a concurrent review is already running. That body has no
-     session marker, so Step 1.5 does not count it as an attempt. Then
-     stop: do not gather material, and do not submit a review or touch the
-     owner's comment. Report in Step 7 that this run was superseded.
-   - If this read, or the re-fetch in item 5, fails, add the pending
-     label, then stop as "Error handling" says.
-   Comment ids only increase, so the earlier poster always wins, even when
-   its own check cannot yet see the later comment. This narrows the race
-   to two comments landing before either run reads back; it is not a hard
-   lock.
-7. Proceed to Step 4. Do not wait; the in-progress comment is the
-   author's signal that work is happening.
+4. The tool verifies the posting identity, rereads comments, and settles
+   ownership by the first-line session marker. On `superseded`, stop.
+   On `owner`, keep the returned
+   `comment_id` and URL for Step 6, record label warnings, and proceed.
+   A tool error stops the run.
 
 ## Step 4: Run the review
 
@@ -2060,14 +2045,8 @@ agent's earlier `CHANGES_REQUESTED` review on GitHub, and only a later
 `APPROVE` would. So whenever this run submits the approval-withheld
 `COMMENT` (from 5a.1, 5a.2, 5a.3 or the 5c gate A1 revoke check), decide
 in Step 5c, just before submitting, whether to add the note below.
-Another run can post a revoking review while this one reviews, so use the
-Step 2 review list together with the reviews from 5c's tail read (the
-latest one, if 5c reads the reviews again before a submit retry). Apply
-the selection the Step 1.5 approval guard uses: own reviews that
-carry `<!-- lfx-review-agent:review -->`, `<!-- lfx-review-agent:excluded`
-(the Step 3.2 revoking review) or `<!-- lfx-review-agent:too-large -->`
-(the gate A1 revoking review), with `state` `APPROVED` or
-`CHANGES_REQUESTED`. When the most recent of them is `CHANGES_REQUESTED`,
+Use `liveVerdict` from the latest operations check. It applies the Step 1.5
+approval guard to the current reviews. When it is `CHANGES_REQUESTED`,
 also add this note after the other notes, in the review body and the
 Step 6 recap:
 
@@ -2212,7 +2191,7 @@ per-finding detail; it belongs here, not repeated in the Step 6 summary.
 **IDs.** A new finding's ID is `r<N>-f<k>`: `N` is this run's review
 number from Step 3.5, and `k` counts the new findings of this review from
 1, each value used once. Number them once, when the finding list is final
-and before the first `lfx_one_github_pulls_create_review` call: new inline
+and before the first formal review submission: new inline
 comments in `comments` order, then new entries under `Findings outside
 the diff` in body order (the folded item itself takes no ID), then folded
 documentation gaps in line order.
@@ -2270,9 +2249,16 @@ marker (see "IDs").
 
 ### 5c. Submit the review in one call
 
+Call the review operations tool with `action: check`, `repo`,
+`pull_number`, `review_number`, `started` and the winning `comment_id`.
+Reuse these run identifiers for submission and finish. The helper reads the
+current PR, comments and reviews. Apply the checks below to its result and
+pass its `checked` value unchanged to `submit`. If it reports
+`already_submitted`, use that review for post-submit verification.
+
 **Check state and HEAD first.** A push, merge, or close that lands while
 this run is reviewing is not seen by any other run, so this run must catch
-it. Call `lfx_one_github_pulls_get` again.
+it. Use the fresh PR in the check result.
 
 If `state` is not `open`, or `merged: true` (`pr_closed`), the PR was
 merged or closed during the review. Do not submit a review, and skip Step
@@ -2288,15 +2274,8 @@ label. Then go to Step 7.
 
 **Check for an exclusion.** Another run can exclude the PR while this one
 reviews (Step 1.5 approval guard), for example after the base branch is
-retargeted. Call `lfx_one_github_issues_list_comments` and paginate until
-complete. Read the reviews with a **tail read**: call
-`lfx_one_github_pulls_list_reviews` with `per_page: 10` and `page:
-floor(review_count / 10) + 1`, then each next page until one returns
-fewer than 10 reviews. GitHub lists reviews oldest first and a submitted
-review cannot be deleted, so every review submitted since Step 2 is on
-those pages. Do not read the full list again: on a busy PR it runs to
-hundreds of KB, and a second copy can overflow this run's context. The
-PR is excluded if an own comment (`user.login ==
+retargeted. Use the helper's `excluded` result. It is true if an own
+comment (`user.login ==
 "{{env.REVIEWER_LOGIN}}"`) is an `exclusion-notice`, or if an own review
 whose `body` contains `<!-- lfx-review-agent:excluded` has `submitted_at`
 at or after this run's `started`. The review check covers a run that
@@ -2309,11 +2288,10 @@ run (a `re-review` or a sweep) can decline the PR as too large and revoke
 an approval while this one reviews. The PR **became too large** during
 this review if either holds:
 
-- Using the same tail read, an own review whose `body` contains
+- The check returns `sizeRevoked: true`. An own review whose `body` contains
   `<!-- lfx-review-agent:too-large -->` has `submitted_at` at or after
   this run's `started`.
-- The most recent `lfx_one_github_pulls_get` response (at the top of
-  5c, or before a submit retry) is over a gate A1 limit (`additions +
+- The `pr` from the latest helper check is over a gate A1 limit (`additions +
   deletions`, `changed_files` or `review_comments`; see "Read budget"),
   for example after a retarget.
 
@@ -2326,11 +2304,13 @@ the Step 6 Decision:
 This pull request became too large for an automated review while this review ran, so I can't approve it. A human review is needed.
 ```
 
-If an earlier own approval is still live (as the Step 1.5 approval guard
-defines it) and no gate A1 revoke was found, submit `REQUEST_CHANGES`
-with the gate A1 revoke body instead, so a pull request too large to
-review does not keep the agent's approval. A `COMMENT` does not replace a
-revoke on GitHub, so a revoke another run posted stays in force. A
+If `liveVerdict` is `APPROVED` and `sizeRevoked` is false, submit `REQUEST_CHANGES`
+using action `submit` with `checked`, the current HEAD as `commit_id`,
+the gate A1 body and no inline comments, even if HEAD moved. The tool
+adds this run's `review-of` marker beside `too-large`. Verify the result
+and call `finish` with a recap explaining that the earlier approval no
+longer counts and a human review is needed. A `COMMENT` leaves another
+run's revocation in force. A
 `REQUEST_CHANGES` verdict stands. When the PR became too large, skip the
 changed-diff check below: its Step 3.2 rerun would read every patch of
 the oversized diff.
@@ -2377,14 +2357,20 @@ If `head.sha` still equals `head_sha`, submit as below. If it differs
 - Keep every `finding` marker and its ID; the review still posts the
   same findings.
 
-Call `lfx_one_github_pulls_create_review` once, with:
+Call the review operations tool with action `submit`, the `checked`
+value and the following GitHub fields inside `review`. A `checked`
+response means the PR changed before writing: apply the gates again
+using that response. A `submitted` or `already_submitted` response
+supplies the formal review. The retry and verification rules below
+apply to this tool. If the tool blocks an approval, use `reviewOnly`
+from the check for 5a.1 and apply the size guard above. Keep the findings
+and each withholding note. A gate A1 revocation uses its payload above.
 
 - `event`: the verdict from 5a (`APPROVE` or `REQUEST_CHANGES`; `COMMENT`
   only when 5a.1, 5a.2 or 5a.3 withheld approval, the PR became too large
-  (gate A1 revoke check), or `head_moved` blocked an approval). 5a.3, and
-  the gate A1 revoke check when a live own approval remains, also turn
-  the event into `REQUEST_CHANGES`. When `head_moved` applies too, its
-  rules decide the event and the marker (a plain `COMMENT`, not
+  (gate A1 revoke check), or `head_moved` blocked an approval). 5a.3 can
+  also turn the event into `REQUEST_CHANGES`. For a withheld approval when
+  `head_moved` applies, its rules decide the marker (a plain `COMMENT`, not
   approval-withheld), and the too-large note is still added.
 - `commit_id`: `head_sha`, the SHA actually reviewed.
 - `body`: always starts with `<!-- lfx-review-agent:review -->` on the
@@ -2482,33 +2468,16 @@ retry also fails with a 422, go to Error handling.
 **Server errors.** If the call fails with a 5xx status (500 to 599,
 including the integration's `502 Bad Gateway: The upstream integration
 service returned HTTP 500`), retry up to **3** times. This run makes at
-most 4 `lfx_one_github_pulls_create_review` calls in total, counting the
-422 retry. A server error can still create the review, so before each
-retry:
+most 4 formal submission attempts in total, counting the
+422 retry. Retry through `submit` with the same payload and `checked`
+value. The helper checks ownership and looks for the run's review before
+each write. On `already_submitted`, use the recovered review. On `checked`,
+apply the 5c gates to the new state and keep the original finding IDs.
+A 422 on a retry gets the single 422 retry within the four attempts.
+Handle other errors (401, 403, 404, rate limits) through Error handling.
 
-1. Do a tail read of the reviews, as in the exclusion check above.
-   If an own review (`user.login == "{{env.REVIEWER_LOGIN}}"`) carries
-   `<!-- lfx-review-agent:review-of review=<N> -->` with this run's `N`,
-   the failed call created it. Do not submit again; go to Post-submit
-   verification with that review.
-2. Run the 5c checks above again: call `lfx_one_github_pulls_get` and
-   `lfx_one_github_issues_list_comments` (paginate until complete), and
-   reuse the review list from check 1. Then apply them in order: the
-   merged or closed rule, the exclusion check, the gate A1 revoke check,
-   and the changed-diff check.
-   If the PR is merged, closed or excluded, follow that rule and do not
-   resend. If `head.sha` differs from `head_sha`, apply the `head_moved`
-   rules above to the payload. The retries take longer than one call, so
-   another run can exclude the PR, or a retarget can change the diff,
-   while they run.
-3. Resend the payload of the call that failed, with the same finding IDs
-   and any `head_moved` change. A 422 on a retry gets the single 422
-   retry above, within the 4 calls.
-
-There is no wait tool; these reads space the attempts. Do not retry
-other errors (401, 403, 404, rate limits) this way.
-
-If every attempt fails, run check 1 once more. If it finds the review, go
+After the last failed attempt, call `check` once with the intended
+`review` to recover without writing. On `already_submitted`, go
 to Post-submit verification. Otherwise skip Step 6 and close out the
 session so the next event can start a new review right away: call
 `lfx_one_github_issues_update_comment` on this run's session comment (the
@@ -2523,16 +2492,28 @@ in Step 1.5 gate B applies. Remove the pending label. Then go to Step 7.
 
 ### Post-submit verification (required)
 
-Read back the response's `state` and `html_url`. If not captured, re-fetch
-with a tail read of the reviews (5c) and take the most recent own review
-that carries the review marker. Confirm `state` matches the event submitted
-(`APPROVED`, `CHANGES_REQUESTED`, or `COMMENTED` for an approval-withheld
-or `head_moved` review). If an
+The helper verifies the write response against the intended event and
+looks up this run's review if the response is incomplete. Use its
+`verified` flag, actual `review.state` and `review.html_url`. For a
+recovered review without a verified verdict, pass the intended `review`
+to `check`. If an
 approve or request-changes verdict reads back as `COMMENTED`, the wrong
-event was used. Submit a new review with the correct event and the same
-body, with `comments` empty: the first review already posted the inline
-comments, and they keep their markers and IDs. Do this before reporting
-done. If
+event was used. Call the operations tool with action `correct`,
+`corrects_id` set to that review's ID, the intended event, the original
+body and commit, and no inline comments. On `checked`, apply the 5c
+checks again before repeating `correct` with the new `checked` value.
+If the review-only or size gate blocks an approval correction, keep the
+posted findings. If the size guard requires revoking a live approval,
+use its A1 payload with `correct` and the same `corrects_id`. Otherwise
+keep the posted `COMMENTED` verdict. Finish with the applicable
+human-review explanation in the recap.
+For an A1 revocation recorded as `COMMENTED`, if another run already
+revoked approval, use `finish` with a recap that credits the other run
+and links its revocation. Report that review in Step 7. Otherwise verify
+this run's `CHANGES_REQUESTED` before finishing.
+If a push prevents the correction or the resulting state still differs,
+report the actual state and the fault in Step 7. Do not post a recap
+claiming the intended verdict. If
 an approval-withheld review reads back as `APPROVED`, stop and report
 it as a fault in Step 7 so a maintainer can dismiss it.
 Capture the review's `html_url` for the final report.
@@ -2545,26 +2526,15 @@ append the recap. That is how the author sees one thread go from "I'm
 reviewing" to the report, and how a later firing matches the right
 session when several reviews have run on this PR in the same day.
 
-Call `lfx_one_github_issues_update_comment` with `comment_id` set to the `id`
-captured in Step 3.5. If that `id` was lost, re-fetch comments and update
-the own `session-start` whose marker matches **both** this run's
-`review=<N>` and `started=<ISO-8601>`, never a different review number or
-an older start from another session. If no matching comment exists, fall
-back to `lfx_one_github_issues_create_comment` (same recap body, including the
-session marker as the first line) and report that the in-place update
-could not be applied.
-
-`lfx_one_github_issues_update_comment` replaces the full body. Compose it as:
-
-- The original Step 3.5 body, unchanged (HTML marker first line, then
-  the "I'm starting **review N**..." sentence). Do not drop or rewrite
-  the marker; attempt counting and session matching depend on it.
-- A blank line, then `---`, then a blank line.
-- Then the summary marker `<!-- lfx-review-agent:summary -->` on its own
-  line. Step 1.5 reads it to tell a finished report from a review still
-  running, so never omit it.
-- Then the **recap** below. Keep per-finding Proof/Fix out of it; that
-  detail already lives inline (Step 5b), next to the code.
+Write the complete recap after submission. Call the review operations tool
+with action `finish` and the recap in `recap`, from the greeting through
+the footer. Leave workflow markers out of `recap`. The tool verifies the
+winning notice and submitted review, then appends its summary marker and
+your recap to that comment.
+If the stored comment ID was lost, recover it from the own session marker
+matching this review number and start time. If the original notice no
+longer exists, use the standalone recap fallback with the original marker
+and report it in Step 7; perform the pending-label and HEAD checks there.
 
 ### Recap contents
 
@@ -2766,13 +2736,8 @@ the top short: some readers stop there.
    *Questions, problems, or feedback: {{env.REVIEW_AGENT_HELP_URL}}*
    ```
 
-After the update, remove the pending label, call
-`lfx_one_github_pulls_get`, and add the label again if `head.sha` differs
-from `head_sha` or the read fails (see "Pending label").
-
-The conversation URL does not change on edit; reuse the `html_url`
-captured in Step 3.5 for the final report. If the fallback created a
-new comment, use that response's `html_url` instead.
+The tool removes the pending label and restores it if HEAD moved or
+could not be read. Use its URLs and report any warnings in Step 7.
 
 ## Step 7: Report
 

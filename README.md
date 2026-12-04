@@ -301,9 +301,11 @@ manual update must include `repo` as well as the filter keys.
 
 ## Credential policy
 
-A new credential starts with an allow-all policy. Create a policy that
-allows only the operations in `guild.yaml`, scoped to this agent and
-workspace, then delete the allow-all policy so anything unmatched is denied.
+**Fresh install.** A new credential starts with an allow-all policy.
+Create separate workspace-scoped policies for the Native reviewer, controller
+and operations agent before removing allow-all. The command below grants the
+Native reviewer the operations in `guild.yaml`. Only the operations agent needs
+`pulls_create_review` on a fresh install.
 With allow-all gone, merge, push, and delete operations are refused by
 default. Operation names are the bare names below, without the
 `lfx_one_github_` tool prefix. Add explicit `DENY` policies only after
@@ -315,13 +317,15 @@ CRED=<credential-id>   # guild credentials list --owner linux-foundation
 
 guild credentials policy create "$CRED" \
   --decision ALLOW \
-  --operations pulls_get,pulls_list_files,pulls_list_commits,pulls_list_reviews,pulls_list_review_comments,pulls_create_review,issues_list_comments,issues_create_comment,issues_update_comment,issues_create_reaction,repos_compare_commits,repos_get_content,git_get_tree,users_get_by_username,repos_get_branch,repos_get_branch_rules,checks_list_for_ref,repos_get_combined_status,search_issues,issues_add_labels,issues_remove_label \
+  --operations pulls_get,pulls_list_files,pulls_list_commits,pulls_list_reviews,pulls_list_review_comments,issues_list_comments,issues_create_comment,issues_update_comment,issues_create_reaction,repos_compare_commits,repos_get_content,git_get_tree,users_get_by_username,repos_get_branch,repos_get_branch_rules,checks_list_for_ref,repos_get_combined_status,search_issues,issues_add_labels,issues_remove_label \
   --workspaces <workspace-uuid> \
-  --agents <agent-uuid>
-
-guild credentials policy list "$CRED"
-guild credentials policy delete <allow-all-policy-id>
+  --agents <native-reviewer-uuid>
 ```
+
+**Migration.** Add the operations agent's policy and workspace credential
+grant before switching reviewers. Keep the existing Native reviewer's
+`pulls_create_review` permission while rollback to that version is supported.
+After the rollback window, use the fresh-install Native policy above.
 
 There is no command to update a policy. To allow a new operation on an
 existing credential, create another `ALLOW` policy with only the new
@@ -356,9 +360,26 @@ path broke Guild's operation generation (1.0.6), so 1.0.7 keeps the
 `{name}` parameter.
 
 `--workspaces` takes a UUID or `<owner>~<name>`, not a bare workspace name.
-The controller has its own three `ALLOW` policies on the same credential;
-`controller/README.md` lists their operations. The credential carries eight
-policies in all: five for this agent and three for the controller.
+The controller's operations are listed under
+[Pilot replacement and rollback](controller/README.md#pilot-replacement-and-rollback).
+On the same credential, set `WS` to the workspace UUID and `OPS_AGENT_ID` to
+the operations agent UUID, then grant its eight GitHub operations:
+
+```bash
+guild credentials policy create "$CRED" \
+  --decision ALLOW \
+  --operations pulls_get,pulls_list_reviews,pulls_create_review,issues_list_comments,issues_create_comment,issues_update_comment,issues_add_labels,issues_remove_label \
+  --workspaces "$WS" \
+  --agents "$OPS_AGENT_ID"
+```
+
+After checking all three agents' scoped policies, remove the new credential's
+allow-all policy:
+
+```bash
+guild credentials policy list "$CRED"
+guild credentials policy delete <allow-all-policy-id>
+```
 
 If the credential is deleted and reconnected, its policies are gone and this
 step must be repeated for the new credential ID. A session that cannot
@@ -372,7 +393,8 @@ on (workspace Credentials page), so agents there cannot use the
 organization's shared credentials. The org-owned `lfx-one-github`
 credential reaches the agents only through a grant: on that page, under
 **Bind a credential to an agent in this workspace**, choose **Grant** for
-`lfx-review-agent` and for `lfx-review-controller`, and grant
+each of `lfx-review-agent`, `lfx-review-controller` and
+`lfx-review-operations`, and grant
 `linux-foundation~lfx-one-github` under **Granted to this agent**. Do not use
 **Dedicated to this agent**: it creates a new credential without the
 policies above.
@@ -397,9 +419,11 @@ change the token on an existing credential, so a replacement is:
 2. Connect the new token with `guild integration connect
    linux-foundation~lfx-one-github --owner linux-foundation`. Leave out
    `--token` so the token is read from a hidden prompt.
-3. Recreate the eight policies on the new credential ID, then delete its
-   allow-all policy.
-4. Grant the new credential to both agents (Agent grants above).
+3. Restore the recorded agent- and workspace-scoped policies on the new
+   credential ID. During the rollback window this includes
+   `pulls_create_review` for both the previous Native reviewer and the
+   operations agent. Verify the policies, then delete the new allow-all policy.
+4. Grant the new credential to all three agents (Agent grants above).
 5. Check that the next session reads GitHub.
 
 ## Reviewer identity
@@ -409,8 +433,9 @@ account, shown as "LFX One [bot]"). Guild's shared `guildai~github`
 integration connects as the Guild GitHub App instead, so this agent uses a
 custom integration, `linux-foundation~lfx-one-github`.
 
-- The integration wraps 23 GitHub REST operations: the 21 in `guild.yaml`,
-  and two that only the controller uses (see `controller/README.md`):
+- The integration wraps 23 GitHub REST operations: the 20 in `guild.yaml`,
+  `pulls_create_review` for the operations agent, and two controller-only
+  operations (see `controller/README.md`):
   `pulls_update_review` for escaped marker repair, and `issues_list_events`
   (from 1.0.9) to find when a pull request was marked ready for review.
   The OpenAPI spec is
@@ -651,9 +676,9 @@ Run these on a throwaway PR before enabling triggers on a real repository.
     `lfx-review-agent:stalled` notice and removes the label. Put the label
     back and confirm the next sweep posts no second notice. Push within 5
     minutes of the notice and confirm a review starts (no debounce).
-22. Tail read: on a PR with more than 10 reviews, confirm the Step 5c
-    `pulls_list_reviews` calls use `per_page: 10` from page
-    `floor(review_count / 10) + 1`, not page 1.
+22. Review paging: on a PR with more than 100 reviews, confirm the
+    operations agent calls `pulls_list_reviews` from page 1 with
+    `per_page: 100` until a page returns fewer than 100 reviews.
 23. Too large: on a test PR over 20,000 changed lines, push a commit.
     Confirm one `lfx-review-agent:too-large` notice, no start comment and
     no review, and no second notice on the next push. Shrink the PR under
@@ -769,6 +794,9 @@ Run these on a throwaway PR before enabling triggers on a real repository.
     fix and confirm the passing `COMMENT` adds the note asking a
     maintainer to dismiss the earlier review. Remove the repository from
     the variable, push another commit, and confirm an approval.
+    In a hosted test workspace, inspect the operations agent's `check`
+    result. Confirm it returns `reviewOnly: true` for the listed repo and
+    `false` after restoring the setting to `none`.
 50. Sweep, search rotation: with more than 30 repositories in `repos`
     (`G` groups), read the reports of `G` consecutive sweeps that ran the
     never-reviewed searches (a report that says `not run (3 pending

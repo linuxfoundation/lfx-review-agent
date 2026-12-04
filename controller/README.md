@@ -1,17 +1,52 @@
 # Review controller
 
-The root remains the Native reviewer. Publish it as 0.1.34 before
+The root remains the Native reviewer. Publish it as 0.1.37 before
 deploying the controller, which calls that Native version.
-Install both agents in the same workspace with `REVIEWER_LOGIN` configured.
-The reviewer's Guild model policy selects the model; neither agent pins it.
+Install the controller, reviewer and operations agent in the same workspace
+with `REVIEWER_LOGIN` configured.
+The reviewer's Guild model policy selects the model. The operations agent
+makes no model calls.
 If a GitHub read fails or returns an unexpected shape, the controller fails
 open: it passes the original input to the reviewer, which applies every gate
 itself, and reports `Fallback: controller read failed (...)`.
 
 ## Publishing
 
-Publish the Native reviewer first, from the repository root, then the
-controller. This directory has no `guild.json`, so name the agent, and pass
+Publish the operations agent first. It handles the start notice, final PR
+checks, review submission and recap update. Stage it with the controller's
+pinned dependencies and register it as a private TypeScript agent.
+
+```bash
+(
+set -e
+ops=$(bash ./controller/stage-operations.sh)
+trap 'rm -rf -- "$ops"' EXIT
+(cd "$ops" && npm ci && npm run build)
+guild agent save linux-foundation~lfx-review-operations --path "$ops" \
+  --create-if-missing --agent-type GUILD_TYPESCRIPT --no-bump --publish \
+  --version-number 0.1.2 -m "Review operations"
+)
+```
+
+Install the operations agent in the review workspace and grant it the existing
+GitHub credential as described in [Agent grants](../README.md#agent-grants).
+Set `CRED`, `WS` and `OPS_AGENT_ID` to the credential, workspace and operations
+agent UUIDs. Grant the eight operations before publishing the Native reviewer.
+
+```bash
+guild credentials policy create "$CRED" \
+  --decision ALLOW \
+  --operations pulls_get,pulls_list_reviews,pulls_create_review,issues_list_comments,issues_create_comment,issues_update_comment,issues_add_labels,issues_remove_label \
+  --workspaces "$WS" \
+  --agents "$OPS_AGENT_ID"
+```
+
+On a fresh install, only this agent needs `pulls_create_review`. During a
+migration, the previous Native reviewer also needs that permission for rollback,
+including on a replacement credential. See [Credential policy](../README.md#credential-policy).
+
+Publish the Native reviewer from the repository root. The controller has no
+`guild.json`, so name the agent, and pass
 `--no-bump`: for a TypeScript agent, `guild agent save` otherwise bumps the
 version in `package.json` before it uploads.
 
@@ -99,18 +134,20 @@ guild credentials policy create "$CRED" \
 
 ## Test before replacing triggers
 
-Check out the repository in a separate directory. Register two private test
-agents with new names: a Native reviewer from the root and a TypeScript
-controller from `controller/`. Point the test controller's `calls` reference
-at the test Native agent's published version. Do not publish either copy
-under the deployed agent names. A separate workspace alone does not isolate
-changes published to an existing agent.
+Use a separate checkout and three new private agent names. Stage and publish
+the test operations agent first. In the test reviewer's `guild.yaml`, point
+the sub-agent at that version. Replace its tool name in `PROMPT.md` with
+`agent_<owner>_<test-operations-name>`. Publish the test reviewer, then
+point the test controller's `calls` reference at that reviewer version.
 
-Install both copies in a test workspace. Bind the custom GitHub integration
-to a test credential, set `REVIEWER_LOGIN` and `REVIEW_AGENT_HELP_URL`, and
-select the reviewer's model through Guild policy. Check access to a disposable
-repository before running. The controller accepts `linuxfoundation/*`; a
-sandbox outside that organization needs an explicit test-only scope change.
+Install all three in a test workspace. Grant the operations agent the eight
+GitHub operations under Publishing. Bind a GitHub credential restricted to
+the disposable repository. Set `REVIEWER_LOGIN` and
+`REVIEW_AGENT_HELP_URL` and choose the reviewer's model through Guild
+policy. For a sandbox outside Linux Foundation, scope the controller,
+reviewer and operations agent to that specific sandbox owner and repo
+before staging. Use the test integration's SDK and owner in both TypeScript
+agents and its name in the test reviewer's manifest.
 
 The SDK is private: sign in to Guild with an account that can read
 `linux-foundation~lfx-one-github`. From `controller/`, run `npm ci` and

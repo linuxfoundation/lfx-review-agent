@@ -1,6 +1,6 @@
 {
   "name": "@guildai/linux-foundation~lfx-review-controller",
-  "version": "0.1.11",
+  "version": "0.1.13",
   "author": "The Linux Foundation and contributors",
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
     "clean": "tsc --build --clean && rm -rf dist node_modules",
     "format": "prettier --log-level warn --write .",
     "format:check": "prettier --log-level warn --check .",
-    "test": "npm run build && node --test tests/*.test.mjs"
+    "test": "npm run build && babel ./dist/review-operations.js --out-file ./dist/review-operations.compiled.js --plugins @guildai/babel-plugin-agent-compiler && node --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@babel/cli": "^7.28.3",
