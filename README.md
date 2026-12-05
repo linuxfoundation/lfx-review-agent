@@ -814,6 +814,16 @@ Run these on a throwaway PR before enabling triggers on a real repository.
     it was marked ready. Push to an old never-reviewed PR that was never a
     draft: confirm a skip with no model call that says it was opened and
     last marked ready more than 7 days ago.
+52. Controller pre-fetch: open a small eligible PR, confirm the controller
+    session fetches `pulls_list_files`, `repos_compare_commits` (page 2,
+    `per_page: 1`), `pulls_list_commits` and `pulls_list_review_comments`
+    in parallel and passes narrowed `prepared.files`, `prepared.merge_base`,
+    `prepared.commits` and `prepared.review_comments` to the reviewer, and
+    confirm the reviewer does not re-call those four read tools during
+    Steps 3.2 and 4. Confirm a skipped PR makes none of those four reads.
+    Without the controller's four new read operations granted on the
+    credential policy, confirm the controller omits those keys and the
+    reviewer falls back to reading GitHub itself.
 
 ## Ideas
 

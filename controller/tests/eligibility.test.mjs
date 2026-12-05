@@ -358,3 +358,269 @@ test("a run whose report links no review makes no repair read", async () => {
   assert.equal(result.calls.filter(([n]) => n === "lfx_one_github_pulls_list_reviews").length, 1);
   assert.equal(result.text, "Review not started: excluded (meeting-ics)");
 });
+
+const PREFETCH_TOOLS = [
+  "lfx_one_github_pulls_list_files",
+  "lfx_one_github_pulls_list_commits",
+  "lfx_one_github_pulls_list_review_comments",
+  "lfx_one_github_repos_compare_commits",
+];
+
+function bloatedPrefetchOverrides(extra = {}) {
+  return {
+    lfx_one_github_pulls_list_files: async () => [{
+      sha: "blobsha123",
+      filename: "src/app.ts",
+      status: "modified",
+      additions: 10,
+      deletions: 2,
+      changes: 12,
+      blob_url: "https://github.com/linuxfoundation/lfx-test/blob/b/src/app.ts",
+      raw_url: "https://github.com/linuxfoundation/lfx-test/raw/b/src/app.ts",
+      contents_url: "https://api.github.com/repos/linuxfoundation/lfx-test/contents/src/app.ts",
+      patch: "@@ -1,2 +1,10 @@\n+export const ok = true;",
+      previous_filename: "src/old.ts",
+    }],
+    lfx_one_github_pulls_list_commits: async () => [{
+      sha: "commit1",
+      node_id: "C_node_bloat",
+      url: "https://api.github.com/repos/linuxfoundation/lfx-test/commits/commit1",
+      html_url: "https://github.com/linuxfoundation/lfx-test/commit/commit1",
+      comments_url: "https://api.github.com/repos/linuxfoundation/lfx-test/commits/commit1/comments",
+      commit: {
+        message: "feat: add app helper",
+        url: "https://api.github.com/repos/linuxfoundation/lfx-test/git/commits/commit1",
+        tree: { sha: "treesha", url: "https://api.github.com/tree" },
+        verification: { verified: true, reason: "valid", signature: "-----BEGIN PGP-----" },
+      },
+      author: {
+        login: "author",
+        id: 42,
+        node_id: "U_bloat",
+        avatar_url: "https://avatars.githubusercontent.com/u/42?v=4",
+        followers_url: "https://api.github.com/users/author/followers",
+        repos_url: "https://api.github.com/users/author/repos",
+      },
+      committer: { login: "web-flow", avatar_url: "https://avatars.githubusercontent.com/u/19864447?v=4" },
+      parents: [{ sha: "parent0", url: "https://api.github.com/parent0", html_url: "https://github.com/parent0" }],
+    }],
+    lfx_one_github_pulls_list_review_comments: async () => [{
+      id: 901,
+      node_id: "PRRC_bloat",
+      pull_request_review_id: 55,
+      in_reply_to_id: null,
+      diff_hunk: "@@ -1,50 +1,50 @@ huge diff hunk bloat that should be stripped",
+      path: "src/app.ts",
+      position: 3,
+      original_position: 3,
+      commit_id: "commit1",
+      original_commit_id: "commit0",
+      line: 12,
+      start_line: 10,
+      original_line: 12,
+      side: "RIGHT",
+      body: "Please handle null here.",
+      html_url: "https://github.com/linuxfoundation/lfx-test/pull/15#discussion_r901",
+      url: "https://api.github.com/repos/linuxfoundation/lfx-test/pulls/comments/901",
+      pull_request_url: "https://api.github.com/repos/linuxfoundation/lfx-test/pulls/15",
+      _links: { self: { href: "https://api.github.com/self" }, html: { href: "https://github.com/html" } },
+      reactions: { url: "https://api.github.com/reactions", total_count: 0 },
+      user: {
+        login: "reviewer",
+        id: 99,
+        avatar_url: "https://avatars.githubusercontent.com/u/99?v=4",
+        organizations_url: "https://api.github.com/users/reviewer/orgs",
+      },
+      created_at: "2026-11-04T00:10:00Z",
+      updated_at: "2026-11-04T00:11:00Z",
+    }],
+    lfx_one_github_repos_compare_commits: async () => ({
+      url: "https://api.github.com/repos/linuxfoundation/lfx-test/compare/base...b",
+      status: "ahead",
+      base_commit: { sha: "base", commit: { message: "huge base commit" } },
+      merge_base_commit: {
+        sha: "mergebase123",
+        node_id: "MB_bloat",
+        commit: { message: "merge base message" },
+        author: { login: "someone", avatar_url: "https://avatars.githubusercontent.com/u/1" },
+      },
+      commits: [{ sha: "commit1" }],
+      files: [{ filename: "src/app.ts", patch: "bloat" }],
+    }),
+    ...extra,
+  };
+}
+
+test("prefetches all four review material fields and strips GitHub bloat with Zod", async () => {
+  const result = await dispatch([], [], event, bloatedPrefetchOverrides());
+  const reviewerCall = result.calls.find(([n]) => n === "reviewer");
+  assert.ok(reviewerCall);
+  const { prepared } = JSON.parse(reviewerCall[1].text);
+  assert.deepEqual(prepared.files, [{
+    filename: "src/app.ts",
+    status: "modified",
+    additions: 10,
+    deletions: 2,
+    changes: 12,
+    patch: "@@ -1,2 +1,10 @@\n+export const ok = true;",
+    previous_filename: "src/old.ts",
+  }]);
+  assert.equal(prepared.merge_base, "mergebase123");
+  assert.deepEqual(prepared.commits, [{
+    sha: "commit1",
+    parents: [{ sha: "parent0" }],
+    commit: { message: "feat: add app helper" },
+    author: { login: "author" },
+  }]);
+  assert.deepEqual(prepared.review_comments, [{
+    id: 901,
+    pull_request_review_id: 55,
+    in_reply_to_id: null,
+    path: "src/app.ts",
+    line: 12,
+    start_line: 10,
+    original_line: 12,
+    side: "RIGHT",
+    commit_id: "commit1",
+    html_url: "https://github.com/linuxfoundation/lfx-test/pull/15#discussion_r901",
+    body: "Please handle null here.",
+    user: { login: "reviewer" },
+    created_at: "2026-11-04T00:10:00Z",
+    updated_at: "2026-11-04T00:11:00Z",
+  }]);
+  const serialized = JSON.stringify(prepared);
+  for (const forbidden of ["avatar_url", "blob_url", "raw_url", "diff_hunk", "_links", "node_id", "verification"]) {
+    assert.ok(!serialized.includes(forbidden), `expected ${forbidden} to be stripped`);
+  }
+  const compareCall = result.calls.find(([n]) => n === "lfx_one_github_repos_compare_commits");
+  assert.deepEqual(compareCall[1], {
+    owner: "linuxfoundation",
+    repo: "lfx-test",
+    basehead: "base...b",
+    per_page: 1,
+    page: 2,
+  });
+});
+
+test("prefetches paginated files, commits and review comments across multiple pages", async () => {
+  const allFiles = Array.from({ length: 105 }, (_, i) => ({
+    filename: `src/f${i}.ts`, status: "modified", additions: 1, deletions: 0, changes: 1,
+  }));
+  const allCommits = Array.from({ length: 102 }, (_, i) => ({
+    sha: `c${i}`, parents: [{ sha: `p${i}` }], commit: { message: `msg ${i}` }, author: null,
+  }));
+  const allReviewComments = Array.from({ length: 101 }, (_, i) => ({
+    id: i + 1, body: `note ${i}`, user: { login: "bot" },
+  }));
+  const result = await dispatch([], [], event, bloatedPrefetchOverrides({
+    lfx_one_github_pulls_list_files: async p => allFiles.slice((p.page - 1) * 100, p.page * 100),
+    lfx_one_github_pulls_list_commits: async p => allCommits.slice((p.page - 1) * 100, p.page * 100),
+    lfx_one_github_pulls_list_review_comments: async p => allReviewComments.slice((p.page - 1) * 100, p.page * 100),
+  }));
+  const { prepared } = JSON.parse(result.calls.find(([n]) => n === "reviewer")[1].text);
+  assert.equal(prepared.files.length, 105);
+  assert.equal(prepared.commits.length, 102);
+  assert.equal(prepared.review_comments.length, 101);
+  assert.equal(prepared.merge_base, "mergebase123");
+});
+
+test("omits only failed or malformed prefetch fields and stays fail-open", async () => {
+  const result = await dispatch([], [], event, bloatedPrefetchOverrides({
+    lfx_one_github_pulls_list_files: async () => { throw new Error("403 Forbidden"); },
+    lfx_one_github_repos_compare_commits: async () => ({ message: "Not Found" }),
+  }));
+  assert.equal(result.text, "reviewed");
+  const { prepared } = JSON.parse(result.calls.find(([n]) => n === "reviewer")[1].text);
+  assert.equal("files" in prepared, false);
+  assert.equal("merge_base" in prepared, false);
+  assert.equal(prepared.commits.length, 1);
+  assert.equal(prepared.review_comments.length, 1);
+});
+
+test("omits any prefetched list that exceeds the 200 KB byte cap or 10-page cap", async () => {
+  const hugePatch = "x".repeat(210_000);
+  const fullPageCommits = Array.from({ length: 100 }, (_, i) => ({
+    sha: `c${i}`, parents: [{ sha: `p${i}` }], commit: { message: `m${i}` }, author: { login: "a" },
+  }));
+  const result = await dispatch([], [], event, bloatedPrefetchOverrides({
+    lfx_one_github_pulls_list_files: async () => [{
+      filename: "big.ts", status: "modified", additions: 1, deletions: 0, changes: 1, patch: hugePatch,
+    }],
+    lfx_one_github_pulls_list_commits: async () => fullPageCommits,
+  }));
+  const { prepared } = JSON.parse(result.calls.find(([n]) => n === "reviewer")[1].text);
+  assert.equal("files" in prepared, false);
+  assert.equal("commits" in prepared, false);
+  assert.equal(prepared.merge_base, "mergebase123");
+  assert.equal(prepared.review_comments.length, 1);
+  assert.equal(result.calls.filter(([n]) => n === "lfx_one_github_pulls_list_commits").length, 10);
+});
+
+test("makes zero prefetch calls when PR is skipped, debounced, closed or over size limit", async () => {
+  const cases = [
+    ["closed", await dispatch([], [], event, bloatedPrefetchOverrides({
+      lfx_one_github_pulls_get: async () => ({ ...pr, state: "closed" }),
+    }))],
+    ["already-reviewed", await dispatch([], [review("CHANGES_REQUESTED", { commit_id: pr.head.sha })], event, bloatedPrefetchOverrides())],
+    ["cooldown", await dispatch([summary], [review("COMMENTED")], { ...event, action: "synchronize" }, bloatedPrefetchOverrides())],
+    ["running", await dispatch([comment(start)], [], event, bloatedPrefetchOverrides())],
+    ["over-size-limit", await dispatch([], [], event, bloatedPrefetchOverrides({
+      lfx_one_github_pulls_get: async () => ({ ...pr, additions: 25_000, deletions: 0 }),
+    }))],
+  ];
+  for (const [label, res] of cases) {
+    const prefetchCalls = res.calls.filter(([n]) => PREFETCH_TOOLS.includes(n));
+    assert.deepEqual(prefetchCalls, [], `${label}: expected zero prefetch calls (text=${res.text}), got ${JSON.stringify(prefetchCalls)}`);
+  }
+});
+
+test("uses task.gatherSettled to dispatch all four page-1 prefetch reads in one parallel batch", async () => {
+  const gatherSizes = [];
+  const overrides = bloatedPrefetchOverrides();
+  const calls = [];
+  const task = {
+    env: { REVIEWER_LOGIN: preflight.login },
+    gatherSettled: (values) => {
+      gatherSizes.push(values.length);
+      return Promise.allSettled(values);
+    },
+    tools: Object.fromEntries(Object.entries({
+      lfx_one_github_pulls_get: async () => pr,
+      lfx_one_github_issues_list_events: async () => [],
+      lfx_one_github_pulls_list_reviews: async () => [],
+      lfx_one_github_issues_list_comments: async () => [],
+      lfx_one_github_issues_add_labels: async () => [],
+      lfx_one_github_issues_create_comment: async p => comment(p.body, now, { id: 200 }),
+      lfx_one_github_issues_update_comment: async () => ({}),
+      reviewer: async () => ({ type: "text", text: "reviewed" }),
+      ...overrides,
+    }).map(([name, fn]) => [name, async p => {
+      calls.push([name, JSON.parse(JSON.stringify(p))]);
+      const tool = agent.tools[name];
+      const raw = await fn(tool.inputSchema.parse(p));
+      const schema = tool.providerOptions?.guild?.endpoint?.responseSchema;
+      return tool.outputSchema.parse(schema ? schema.parse(raw) : raw);
+    }])),
+  };
+  let machine = factory();
+  let result = machine.step({ type: "start", input: [{ type: "text", text: JSON.stringify(event) }, task] });
+  while (result.type === "await") {
+    let resolution;
+    try { resolution = { type: "resolve", value: await result.promise }; }
+    catch (error) { resolution = { type: "reject", value: error }; }
+    const snapshot = JSON.parse(
+      JSON.stringify(machine.get(), (_, v) => v === task ? { taskReference: true } : v),
+      (_, v) => v?.taskReference === true ? task : v,
+    );
+    machine = factory();
+    machine.set(snapshot);
+    result = machine.step(resolution);
+  }
+  assert.equal(result.type, "return");
+  assert.deepEqual(gatherSizes, [4]);
+  const { prepared } = JSON.parse(calls.find(([n]) => n === "reviewer")[1].text);
+  assert.equal(prepared.files.length, 1);
+  assert.equal(prepared.merge_base, "mergebase123");
+  assert.equal(prepared.commits.length, 1);
+  assert.equal(prepared.review_comments.length, 1);
+});

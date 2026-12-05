@@ -30,3 +30,36 @@ export const commentMetadata = z.object({
 export const eventMetadata = z.object({
   event: z.string(), created_at: z.string().optional(),
 });
+// Review material pre-fetched by the controller after all skip gates pass.
+// Narrowed to the fields PROMPT.md Steps 3.2, 4 and 5b read so avatar, URL,
+// diff_hunk and node_id bloat never enters controller state or model context.
+export const fileMetadata = z.object({
+  filename: z.string(), status: z.string(),
+  additions: z.number(), deletions: z.number(), changes: z.number(),
+  patch: z.string().optional(), previous_filename: z.string().optional(),
+});
+export const commitMetadata = z.object({
+  sha: z.string(),
+  parents: z.array(z.object({ sha: z.string() })),
+  commit: z.object({ message: z.string() }),
+  author: user.nullable().optional(),
+});
+export const reviewCommentMetadata = z.object({
+  id: z.number(),
+  pull_request_review_id: z.number().nullable().optional(),
+  in_reply_to_id: z.number().nullable().optional(),
+  path: z.string().optional(),
+  line: z.number().nullable().optional(),
+  start_line: z.number().nullable().optional(),
+  original_line: z.number().nullable().optional(),
+  side: z.string().nullable().optional(),
+  commit_id: z.string().optional(),
+  html_url: z.string().optional(),
+  body: z.string().optional(),
+  user: user.nullable(),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+});
+export const compareMergeBaseMetadata = z.object({
+  merge_base_commit: z.object({ sha: z.string() }),
+});
