@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 "use agent";
 
-import { agent, guildAgentTool, guildServiceTool, type Endpoint, type Task, type Tool } from "@guildai/agents-sdk";
+import {
+  agent,
+  guildAgentTool,
+  guildServiceTool,
+  type Endpoint,
+  type Task,
+  type Tool,
+  type ToolCallPromise,
+} from "@guildai/agents-sdk";
 import { LfxOneGithubTools, endpoints } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
 import {
@@ -12,15 +20,25 @@ import {
   eventDetails,
   historyScope,
   latestReadyAt,
+  overSizeLimit,
   readEvent,
   reportedReviewIds,
 } from "./preflight.js";
 
-import { prMetadata, reviewMetadata, commentMetadata, eventMetadata } from "./metadata.js";
+import {
+  prMetadata,
+  reviewMetadata,
+  commentMetadata,
+  eventMetadata,
+  fileMetadata,
+  commitMetadata,
+  reviewCommentMetadata,
+  compareMergeBaseMetadata,
+} from "./metadata.js";
 
 const inputSchema = z.object({ type: z.literal("text"), text: z.string() });
 const outputSchema = z.object({ type: z.literal("text"), text: z.string() });
-const reviewer = guildAgentTool({ inputSchema: z.object({ text: z.string() }), outputSchema, calls: "@guildai/linux-foundation~lfx-review-agent@0.1.37" });
+const reviewer = guildAgentTool({ inputSchema: z.object({ text: z.string() }), outputSchema, calls: "@guildai/linux-foundation~lfx-review-agent@0.1.38" });
 function withOutput<I, O>(source: Pick<Tool<I>, "inputSchema">, endpoint: Endpoint, outputSchema: z.ZodType<O>): Tool<I, O> {
   return guildServiceTool("lfx-one-github", {
     description: endpoint.description, inputSchema: source.inputSchema, outputSchema,
@@ -36,8 +54,175 @@ const tools = {
   lfx_one_github_issues_update_comment: LfxOneGithubTools.lfx_one_github_issues_update_comment,
   lfx_one_github_pulls_update_review: withOutput(LfxOneGithubTools.lfx_one_github_pulls_update_review, endpoints.lfx_one_github_pulls_update_review, reviewMetadata),
   lfx_one_github_issues_list_events: withOutput(LfxOneGithubTools.lfx_one_github_issues_list_events, endpoints.lfx_one_github_issues_list_events, eventMetadata.array()),
+  lfx_one_github_pulls_list_files: withOutput(LfxOneGithubTools.lfx_one_github_pulls_list_files, endpoints.lfx_one_github_pulls_list_files, fileMetadata.array()),
+  lfx_one_github_pulls_list_commits: withOutput(LfxOneGithubTools.lfx_one_github_pulls_list_commits, endpoints.lfx_one_github_pulls_list_commits, commitMetadata.array()),
+  lfx_one_github_pulls_list_review_comments: withOutput(LfxOneGithubTools.lfx_one_github_pulls_list_review_comments, endpoints.lfx_one_github_pulls_list_review_comments, reviewCommentMetadata.array()),
+  lfx_one_github_repos_compare_commits: withOutput(LfxOneGithubTools.lfx_one_github_repos_compare_commits, endpoints.lfx_one_github_repos_compare_commits, compareMergeBaseMetadata),
   reviewer,
 };
+
+type PrefetchedMaterial = {
+  files?: z.infer<typeof fileMetadata>[];
+  merge_base?: string;
+  commits?: z.infer<typeof commitMetadata>[];
+  review_comments?: z.infer<typeof reviewCommentMetadata>[];
+};
+
+// Pre-fetch the static review material (files, merge base, commits and inline
+// review comments) in parallel after every skip gate has passed. Each read is
+// strictly fail-open: a failure, unexpected shape, page-cap truncation or byte
+// ceiling omits only that key so the reviewer reads GitHub itself.
+async function prefetchMaterial(
+  task: Task<typeof tools>,
+  params: { owner: string; repo: string; pull_number: number },
+  baseSha: string,
+  headSha: string,
+): Promise<PrefetchedMaterial> {
+  const maxPages = 10;
+  const maxBytes = 200_000;
+  const material: PrefetchedMaterial = {};
+  const batch: ToolCallPromise<unknown>[] = [];
+  const kinds: Array<"files" | "merge_base" | "commits" | "review_comments"> = [];
+  if (typeof task.tools.lfx_one_github_pulls_list_files === "function") {
+    try {
+      batch.push(task.tools.lfx_one_github_pulls_list_files({ ...params, per_page: 100, page: 1 }));
+      kinds.push("files");
+    } catch {}
+  }
+  if (typeof task.tools.lfx_one_github_repos_compare_commits === "function") {
+    try {
+      batch.push(task.tools.lfx_one_github_repos_compare_commits({
+        owner: params.owner,
+        repo: params.repo,
+        basehead: `${baseSha}...${headSha}`,
+        per_page: 1,
+        page: 2,
+      }));
+      kinds.push("merge_base");
+    } catch {}
+  }
+  if (typeof task.tools.lfx_one_github_pulls_list_commits === "function") {
+    try {
+      batch.push(task.tools.lfx_one_github_pulls_list_commits({ ...params, per_page: 100, page: 1 }));
+      kinds.push("commits");
+    } catch {}
+  }
+  if (typeof task.tools.lfx_one_github_pulls_list_review_comments === "function") {
+    try {
+      batch.push(task.tools.lfx_one_github_pulls_list_review_comments({ ...params, per_page: 100, page: 1 }));
+      kinds.push("review_comments");
+    } catch {}
+  }
+  if (!batch.length) return material;
+
+  let settled: PromiseSettledResult<unknown>[];
+  if (typeof task.gatherSettled === "function") {
+    settled = await task.gatherSettled(batch);
+  } else {
+    settled = await Promise.allSettled(batch);
+  }
+  batch.length = 0;
+  let filesFirst: unknown;
+  let mergeBaseRaw: unknown;
+  let commitsFirst: unknown;
+  let reviewCommentsFirst: unknown;
+  for (let i = 0; i < kinds.length; i += 1) {
+    const outcome = settled[i];
+    if (!outcome || outcome.status !== "fulfilled") continue;
+    if (kinds[i] === "files") filesFirst = outcome.value;
+    else if (kinds[i] === "merge_base") mergeBaseRaw = outcome.value;
+    else if (kinds[i] === "commits") commitsFirst = outcome.value;
+    else if (kinds[i] === "review_comments") reviewCommentsFirst = outcome.value;
+  }
+  settled = [];
+
+  if (mergeBaseRaw !== undefined) {
+    const parsed = compareMergeBaseMetadata.safeParse(mergeBaseRaw);
+    if (parsed.success && parsed.data.merge_base_commit.sha) {
+      material.merge_base = parsed.data.merge_base_commit.sha;
+    }
+  }
+
+  if (filesFirst !== undefined) {
+    const parsed = fileMetadata.array().safeParse(filesFirst);
+    if (parsed.success) {
+      const rows = [...parsed.data];
+      let ok = JSON.stringify(rows).length <= maxBytes;
+      let more = parsed.data.length === 100;
+      let page = 2;
+      while (ok && more && page <= maxPages) {
+        try {
+          const next = fileMetadata.array().safeParse(
+            await task.tools.lfx_one_github_pulls_list_files({ ...params, per_page: 100, page }),
+          );
+          if (!next.success) { ok = false; break; }
+          rows.push(...next.data);
+          if (JSON.stringify(rows).length > maxBytes) { ok = false; break; }
+          more = next.data.length === 100;
+          page += 1;
+        } catch {
+          ok = false;
+          break;
+        }
+      }
+      if (ok && !more) material.files = rows;
+    }
+  }
+
+  if (commitsFirst !== undefined) {
+    const parsed = commitMetadata.array().safeParse(commitsFirst);
+    if (parsed.success) {
+      const rows = [...parsed.data];
+      let ok = JSON.stringify(rows).length <= maxBytes;
+      let more = parsed.data.length === 100;
+      let page = 2;
+      while (ok && more && page <= maxPages) {
+        try {
+          const next = commitMetadata.array().safeParse(
+            await task.tools.lfx_one_github_pulls_list_commits({ ...params, per_page: 100, page }),
+          );
+          if (!next.success) { ok = false; break; }
+          rows.push(...next.data);
+          if (JSON.stringify(rows).length > maxBytes) { ok = false; break; }
+          more = next.data.length === 100;
+          page += 1;
+        } catch {
+          ok = false;
+          break;
+        }
+      }
+      if (ok && !more) material.commits = rows;
+    }
+  }
+
+  if (reviewCommentsFirst !== undefined) {
+    const parsed = reviewCommentMetadata.array().safeParse(reviewCommentsFirst);
+    if (parsed.success) {
+      const rows = [...parsed.data];
+      let ok = JSON.stringify(rows).length <= maxBytes;
+      let more = parsed.data.length === 100;
+      let page = 2;
+      while (ok && more && page <= maxPages) {
+        try {
+          const next = reviewCommentMetadata.array().safeParse(
+            await task.tools.lfx_one_github_pulls_list_review_comments({ ...params, per_page: 100, page }),
+          );
+          if (!next.success) { ok = false; break; }
+          rows.push(...next.data);
+          if (JSON.stringify(rows).length > maxBytes) { ok = false; break; }
+          more = next.data.length === 100;
+          page += 1;
+        } catch {
+          ok = false;
+          break;
+        }
+      }
+      if (ok && !more) material.review_comments = rows;
+    }
+  }
+
+  return material;
+}
 
 // The reviewer sometimes posts its review with HTML-escaped markers
 // (`&lt;!-- ... --&gt;`), which show as text and that metrics readers miss.
@@ -220,6 +405,10 @@ async function run(
       text: `Skipped: ${scope.reason}. No model called.`,
     };
   }
+  let material: PrefetchedMaterial = {};
+  if (pr.state === "open" && !pr.merged && !pr.draft && !overSizeLimit(pr)) {
+    material = await prefetchMaterial(task, params, pr.base.sha, pr.head.sha);
+  }
   const prepared = {
     pr: {
       number: pr.number,
@@ -261,6 +450,7 @@ async function run(
     })),
     scope,
     ready_for_review_at: readyAt,
+    ...material,
   };
   const result = await task.tools.reviewer({
     text: JSON.stringify({ event, prepared }),

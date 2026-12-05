@@ -1,6 +1,6 @@
 # Review controller
 
-The root remains the Native reviewer. Publish it as 0.1.37 before
+The root remains the Native reviewer. Publish it as 0.1.38 before
 deploying the controller, which calls that Native version.
 Install the controller, reviewer and operations agent in the same workspace
 with `REVIEWER_LOGIN` configured.
@@ -24,7 +24,7 @@ trap 'rm -rf -- "$ops"' EXIT
 (cd "$ops" && npm ci && npm run build)
 guild agent save linux-foundation~lfx-review-operations --path "$ops" \
   --create-if-missing --agent-type GUILD_TYPESCRIPT --no-bump --publish \
-  --version-number 0.1.2 -m "Review operations"
+  --version-number 0.1.3 -m "Review operations"
 )
 ```
 
@@ -132,6 +132,34 @@ guild credentials policy create "$CRED" \
   --agents <controller-agent-uuid>
 ```
 
+## Review material pre-fetch
+
+After every skip, cooldown, running and debounce gate passes on an open,
+non-draft pull request within the size limits, the controller reads four
+more GitHub endpoints in parallel: `pulls_list_files`, `pulls_list_commits`,
+`pulls_list_review_comments` and `repos_compare_commits` (for the merge
+base). Each response is narrowed with Zod schemas to strip avatar, URL,
+`diff_hunk` and `node_id` bloat, paginated up to 10 pages and bounded at
+200 KB per field before being passed to the reviewer in `prepared`.
+
+- Every pre-fetched read is fail-open: if an individual call fails, is not
+  yet granted on the controller's credential policy, exceeds the page or
+  byte cap, or returns an unexpected shape, the controller omits only that
+  key and the reviewer reads GitHub itself.
+- Author verification (Step 5a.1), live CI checks (Step 5a.2) and the final
+  HEAD/base recheck (Step 5c) are never pre-fetched.
+
+Grant the four read operations on the controller's existing `lfx-one-github`
+credential:
+
+```bash
+guild credentials policy create "$CRED" \
+  --decision ALLOW \
+  --operations pulls_list_files,pulls_list_commits,pulls_list_review_comments,repos_compare_commits \
+  --workspaces <workspace-uuid> \
+  --agents <controller-agent-uuid>
+```
+
 ## Test before replacing triggers
 
 Use a separate checkout and three new private agent names. Stage and publish
@@ -179,7 +207,9 @@ handling before cutover.
    create an ALLOW policy scoped to the pilot workspace and controller, for
    `pulls_get`, `pulls_list_reviews`, `issues_list_comments`,
    `issues_add_labels`, `issues_create_comment`, `issues_update_comment`,
-   `pulls_update_review`, `issues_list_events`.
+   `pulls_update_review`, `issues_list_events`, `pulls_list_files`,
+   `pulls_list_commits`, `pulls_list_review_comments`,
+   `repos_compare_commits`.
    Keep the Native policy and default-deny for unmatched operations. The
    workspace uses only credentials scoped to it, so also grant the
    credential to the controller (root README, Agent grants). See the

@@ -62,10 +62,12 @@ flowchart LR
    skips, it may add the pending label or post one debounce notice. A
    `re-review` request on a closed, merged or draft pull request still goes
    to the reviewer, which answers it with a skip notice.
-4. Otherwise the controller calls the Native reviewer with the event and
-   a `prepared` object holding those reads and a scope hint. If a read
-   fails, it passes the original event instead, and the reviewer applies
-   every gate itself.
+4. Otherwise, for an open, non-draft pull request within the size limits,
+   the controller also pre-fetches the narrowed file list, merge base,
+   commit list and inline review comments in parallel (omitting any field
+   that fails or exceeds its cap), and calls the Native reviewer with the
+   event and `prepared`. If a core read fails, it passes the original event
+   instead, and the reviewer applies every gate itself.
 5. The operations agent claims the start comment. The Native reviewer reads
    the change and writes the findings, verdict and recap. The operations agent
    rechecks GitHub, submits the formal review, and appends the recap to the
@@ -199,7 +201,7 @@ pushes. The engineering-metrics collector reads them; see
 | `controller/review-operations.ts` | Review ownership, submission and cleanup. |
 | `controller/stage-operations.sh` | Stages the operations agent with the controller’s pinned dependencies for publishing. |
 | `controller/preflight.ts` | Event parsing, marker classification, review scope and eligibility. |
-| `controller/metadata.ts` | Schemas for the pull request, review and comment reads. |
+| `controller/metadata.ts` | Schemas for the pull request, review, comment, file, commit and compare reads. |
 | `controller/tests/` | `node --test` suites; run `npm test` in `controller/`. |
 | `scripts/onboard-repo.sh` | Creates a repository's four webhook triggers. |
 | `scripts/re-review-trigger.sh` | Adds the re-review comment filter to existing triggers. |
