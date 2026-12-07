@@ -5,7 +5,7 @@ import { agent, guildServiceTool, type Task } from "@guildai/agents-sdk";
 import { endpoints, LfxOneGithubTools as github } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
 import { commentClass, literalMarkers, markerText, overSizeLimit } from "./preflight.js";
-import { commentMetadata, prMetadata, reviewMetadata } from "./metadata.js";
+import { commentMetadata, listItems, prMetadata, reviewMetadata } from "./metadata.js";
 
 const inline = z.object({ path: z.string(), body: z.string() }).passthrough();
 const review = z.object({
@@ -45,7 +45,7 @@ type OpsTask = Task<typeof tools>;
 async function readComments(task: OpsTask, issue: {owner: string; repo: string; issue_number: number}) {
   const rows: z.infer<typeof commentMetadata>[] = [];
   for (let page = 1;; page++) {
-    const batch = await task.tools.lfx_one_github_issues_list_comments({ ...issue, page, per_page: 100 });
+    const batch = listItems(await task.tools.lfx_one_github_issues_list_comments({ ...issue, page, per_page: 100 }), "issues_list_comments");
     rows.push(...batch);
     if (batch.length < 100) return rows;
   }
@@ -81,7 +81,7 @@ async function reviewState(task: OpsTask, pr: Target, login: string, marker: str
   let original: ReviewRow | undefined, submitted: ReviewRow | undefined, live: ReviewRow | undefined;
   let excluded = false, sizeReview: ReviewRow | undefined;
   for (let page = 1;; page++) {
-    const batch = await task.tools.lfx_one_github_pulls_list_reviews({ ...pr, page, per_page: 100 });
+    const batch = listItems(await task.tools.lfx_one_github_pulls_list_reviews({ ...pr, page, per_page: 100 }), "pulls_list_reviews");
     batch.forEach(row => {
       if (row.user?.login !== login) return;
       const body = markerText(row.body);

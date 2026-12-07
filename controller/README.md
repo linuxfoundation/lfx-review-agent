@@ -9,6 +9,10 @@ makes no model calls.
 If a GitHub read fails or returns an unexpected shape, the controller fails
 open: it passes the original input to the reviewer, which applies every gate
 itself, and reports `Fallback: controller read failed (...)`.
+Guild returns a large list result as a projected object instead of an array.
+The controller unwraps it and treats a projected list that is missing items
+as a failed read. The operations agent's `claim` then usually fails closed on
+the same read. See [Projected list results](OPERATIONS.md#projected-list-results).
 
 ## Publishing
 
