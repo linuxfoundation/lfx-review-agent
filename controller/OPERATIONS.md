@@ -17,9 +17,10 @@ and the final checks are decided from these lists, so a partial list is a
 failed read. `totalItems` counts the one page the tool returned, so
 pagination is unchanged.
 
-`listItems` checks the item count only. On the one projected comment list
-seen so far, projection dropped `reactions` and the API URL fields such as
-`url` and `issue_url`, and kept `html_url` and every comment body whole. No
-projected review list has been seen yet. `_meta` gives no way to detect a
-truncated body. `finish` rewrites the start notice
-from the body it read, so a truncated notice body would be written back.
+`listItems` checks the item count only. Only one projected list, a comment
+list, has been inspected field by field. Its projection dropped `reactions`
+and the API URL fields such as `url` and `issue_url`, and kept `html_url` and
+every comment body whole. Whether any earlier projected list was a review
+list is unknown. `_meta` gives no way to detect a truncated body. `finish`
+rewrites the start notice from the body it read, so a truncated notice body
+would be written back.
