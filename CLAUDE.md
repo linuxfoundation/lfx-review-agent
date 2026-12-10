@@ -104,6 +104,16 @@ agent code or its build inputs change. Update the publish command in
   that Guild's clean build rejected.
 - Publishing differs from the Native reviewer: see "Publishing" in
   `controller/README.md` (agent name, `--no-bump`).
+- Guild's runtime supplies zod, and its build rejects a lockfile whose zod
+  differs: "package-lock.json locks zod at 4.6.7, but the runtime requires
+  4.3.6" (PR #75, reverted in #79). Keep the lockfile on the runtime's zod
+  (4.3.6 today) and `@guildai/agents-sdk` on a version whose zod peer range
+  includes it (0.8.3). `~4.3.0` allows a later 4.3.x, so check the lockfile
+  after `npm install` or `npm update`. Local `npm test` and CI pass with any
+  zod; only `guild agent save` catches a mismatch.
+- This pin leaves GHSA-mrhx-c7xc-m3w5 (Dependabot alert 1) dismissed. When
+  Guild's runtime supplies zod 4.6.6 or later, raise zod and the SDK
+  together and reopen the alert.
 
 ## Git workflow
 
