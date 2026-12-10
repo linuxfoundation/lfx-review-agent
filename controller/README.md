@@ -1,6 +1,6 @@
 # Review controller
 
-The root remains the Native reviewer. Publish it as 0.1.37 before
+The root remains the Native reviewer. Publish it as 0.1.38 before
 deploying the controller, which calls that Native version.
 Install the controller, reviewer and operations agent in the same workspace
 with `REVIEWER_LOGIN` configured.
@@ -24,7 +24,7 @@ trap 'rm -rf -- "$ops"' EXIT
 (cd "$ops" && npm ci && npm run build)
 guild agent save linux-foundation~lfx-review-operations --path "$ops" \
   --create-if-missing --agent-type GUILD_TYPESCRIPT --no-bump --publish \
-  --version-number 0.1.2 -m "Review operations"
+  --version-number 0.1.3 -m "Review operations"
 )
 ```
 
