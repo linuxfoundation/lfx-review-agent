@@ -1,6 +1,6 @@
 {
   "name": "@guildai/linux-foundation~lfx-review-controller",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "author": "The Linux Foundation and contributors",
   "type": "module",
   "exports": {
@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@guildai/agents-sdk": "*",
-    "zod": "~4.6.6",
+    "zod": "~4.3.0",
     "@guildai-services/linux-foundation~lfx-one-github": "1.0.9"
   },
   "files": [
