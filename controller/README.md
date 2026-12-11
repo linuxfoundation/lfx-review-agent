@@ -1,6 +1,6 @@
 # Review controller
 
-The root remains the Native reviewer. Publish it as 0.1.39 before
+The root remains the Native reviewer. Publish it as 0.1.40 before
 deploying the controller, which calls that Native version.
 Install the controller, reviewer and operations agent in the same workspace
 with `REVIEWER_LOGIN` configured.
@@ -9,6 +9,10 @@ makes no model calls.
 If a GitHub read fails or returns an unexpected shape, the controller fails
 open: it passes the original input to the reviewer, which applies every gate
 itself, and reports `Fallback: controller read failed (...)`.
+Guild returns a large list result as a projected object instead of an array.
+The controller unwraps it and treats a projected list that is missing items
+as a failed read. The operations agent's `claim` then usually fails closed on
+the same read. See [Projected list results](OPERATIONS.md#projected-list-results).
 
 ## Publishing
 
@@ -24,7 +28,7 @@ trap 'rm -rf -- "$ops"' EXIT
 (cd "$ops" && npm ci && npm run build)
 guild agent save linux-foundation~lfx-review-operations --path "$ops" \
   --create-if-missing --agent-type GUILD_TYPESCRIPT --no-bump --publish \
-  --version-number 0.1.4 -m "Review operations"
+  --version-number 0.1.5 -m "Review operations"
 )
 ```
 

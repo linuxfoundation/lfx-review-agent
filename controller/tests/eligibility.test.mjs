@@ -47,9 +47,9 @@ async function dispatch(comments = [], reviews = [], input = event, overrides = 
     calls.push([name, JSON.parse(JSON.stringify(p))]);
     const tool = agent.tools[name];
     if (name === "reviewer") assert.deepEqual(Object.keys(p), ["text"]);
-    const raw = await fn(tool.inputSchema.parse(p));
-    const schema = tool.providerOptions?.guild?.endpoint?.responseSchema;
-    return tool.outputSchema.parse(schema ? schema.parse(raw) : raw);
+    // Guild does not enforce output or response schemas, so a projected list
+    // reaches the controller as is.
+    return await fn(tool.inputSchema.parse(p));
   }])) };
   let machine = factory();
   let result = machine.step({ type: "start", input: [{ type: "text", text: typeof input === "string" ? input : JSON.stringify(input) }, task] });
@@ -302,6 +302,60 @@ test("failed or malformed GitHub reads hand the original input to the reviewer",
     assert.match(result.text, /^Fallback: controller read failed \(.+\)\. reviewed$/);
     assert.equal(result.calls.some(([name]) => name === "lfx_one_github_issues_add_labels"), false);
   }
+});
+
+// Guild's shape for a tool result over about 73,000 characters. Synthetic data only.
+const projected = (items, totalItems = items.length) => ({
+  _meta: { originalChars: 84000, projected: true, projectedChars: 73000, resultId: "result-1", totalItems }, items,
+});
+test("listItems accepts a plain or complete projected list and rejects anything else", () => {
+  const rows = [{ id: 1 }, { id: 2 }];
+  assert.equal(metadata.listItems(rows, "issues_list_comments"), rows);
+  assert.deepEqual(metadata.listItems(projected(rows), "issues_list_comments"), rows);
+  assert.deepEqual(metadata.listItems(projected([]), "issues_list_events"), []);
+  assert.throws(() => metadata.listItems(projected(rows.slice(1), 2), "issues_list_comments"),
+    /^Error: issues_list_comments returned a projected list with 1 of 2 items$/);
+  assert.throws(() => metadata.listItems({ _meta: { projected: true }, items: rows }, "pulls_list_reviews"),
+    /^Error: pulls_list_reviews returned a projected list with 2 of undefined items$/);
+  for (const shape of [null, undefined, "[]", { message: "Not Found" }, { items: rows },
+    { _meta: { projected: false, totalItems: 2 }, items: rows }, { _meta: { projected: true, totalItems: 2 }, items: "x" }]) {
+    assert.throws(() => metadata.listItems(shape, "pulls_list_reviews"), /^Error: pulls_list_reviews returned an unexpected list shape$/);
+  }
+});
+test("projected comment and review lists reach the gates like plain arrays", async () => {
+  const wrap = rows => async p => projected(rows.slice((p.page - 1) * 100, p.page * 100));
+  const comments = [...Array.from({ length: 100 }, (_, id) => comment("context", now, { id, user: pr.user })), comment(start)];
+  const reviews = Array.from({ length: 101 }, (_, id) => review("COMMENTED", { id, user: pr.user }));
+  const stopped = await dispatch([], [], event, {
+    lfx_one_github_issues_list_comments: wrap(comments), lfx_one_github_pulls_list_reviews: wrap(reviews),
+  });
+  assert.equal(stopped.worker, 0);
+  assert.doesNotMatch(stopped.text, /Fallback/);
+  assert.match(stopped.text, /^Skipped: review already running\. Pending label added\./);
+  assert.deepEqual(stopped.calls.filter(([n]) => n === "lfx_one_github_issues_list_comments").map(([, p]) => p.page), [1, 2]);
+  assert.deepEqual(stopped.calls.filter(([n]) => n === "lfx_one_github_pulls_list_reviews").map(([, p]) => p.page), [1, 2]);
+  const proceed = await dispatch([], [], event, { lfx_one_github_issues_list_comments: async () => projected([]) });
+  assert.equal(proceed.worker, 1);
+  assert.equal(JSON.parse(proceed.calls.at(-1)[1].text).prepared.comments.length, 0);
+});
+test("a projected list missing items is a failed read and falls back to the reviewer", async () => {
+  for (const [tool, name] of [["lfx_one_github_issues_list_comments", "issues_list_comments"], ["lfx_one_github_pulls_list_reviews", "pulls_list_reviews"]]) {
+    const result = await dispatch([], [], event, { [tool]: async () => projected([], 1) });
+    assert.equal(result.worker, 1);
+    // The vm realm's Error differs from the helper's, so the reason may carry an "Error: " prefix.
+    assert.match(result.text, new RegExp(`^Fallback: controller read failed \\((Error: )?${name} returned a projected list with 0 of 1 items\\)\\. reviewed$`));
+  }
+});
+test("projected issue events still find the ready time, and a partial list skips", async () => {
+  const input = { ...event, action: "synchronize" };
+  const get = { lfx_one_github_pulls_get: async () => ({ ...pr, created_at: "2026-10-01T12:00:00Z" }) };
+  const events = [{ event: "convert_to_draft", created_at: "2026-10-02T00:00:00Z" }, { event: "ready_for_review", created_at: "2026-11-02T10:00:00Z" }];
+  const ready = await dispatch([], [], input, { ...get, lfx_one_github_issues_list_events: async () => projected(events) });
+  assert.equal(ready.worker, 1);
+  assert.equal(JSON.parse(ready.calls.at(-1)[1].text).prepared.ready_for_review_at, "2026-11-02T10:00:00Z");
+  const partial = await dispatch([], [], input, { ...get, lfx_one_github_issues_list_events: async () => projected(events, 3) });
+  assert.equal(partial.worker, 0);
+  assert.match(partial.text, /could not read when it was marked ready/);
 });
 
 const escapedBody = "&lt;!-- lfx-review-agent:review --&gt; &lt;!-- lfx-review-agent:review-of review=1 --&gt;\nNote.";
