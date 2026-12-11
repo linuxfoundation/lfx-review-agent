@@ -18,7 +18,7 @@
     "test": "npm run build && babel ./dist/review-operations.js --out-file ./dist/review-operations.compiled.js --plugins @guildai/babel-plugin-agent-compiler && node --test tests/*.test.mjs"
   },
   "devDependencies": {
-    "@babel/cli": "^7.28.3",
+    "@babel/cli": "^8.1.5",
     "@guildai/babel-plugin-agent-compiler": "*",
     "esbuild": "^0.28.0",
     "typescript": "^5.7.0"
