@@ -137,12 +137,14 @@ The workflow authenticates with an account API key owned by the
 `linux-foundation` org, with the scopes
 `agents:write,workspaces:read,integrations:read`. `agents:write` covers the
 version lookups and publishing, `workspaces:read` the trigger list, and
-`integrations:read` the credential and policy lists: without it the run
-stops with "This credential lacks the integrations:read scope". Guild
-keys cannot be edited, so a missing scope means a new key (`guild api-key
-create --owner linux-foundation --scopes ...`). Whether the key also reads
-Guild's npm registry is first tested by a release that publishes a new
-version.
+`integrations:read` the credential list: without it the run stops with
+"This credential lacks the integrations:read scope". No scope lets the key
+read the credential policies yet: Guild answers an API key on that list
+with "GUILD_API_KEY was rejected (Not authenticated)", whatever its
+scopes. Guild keys cannot be edited, so a missing scope means a new key
+(`guild api-key create --owner linux-foundation --scopes ...`). Whether
+the key also reads Guild's npm registry is first tested by a release that
+publishes a new version.
 The key is in AWS Secrets Manager, not in a GitHub secret:
 `/cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token` in
 the LFX Product (Core) account (`450177423209`), `us-west-2`. The publish
