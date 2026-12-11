@@ -120,8 +120,9 @@ state() {
 # credential-policies). Both decisions match the same way: a policy that
 # omits agents, workspaces or operations applies to all of them, and
 # operations match as globs. A DENY that hides some of its agents or
-# workspaces from this key counts as matching; an ALLOW that hides them
-# does not.
+# workspaces from this key counts as matching; an ALLOW counts only for
+# the agents and workspaces it shows, so an empty list with hidden entries
+# grants nothing.
 check_operations() {
   local credentials credential policies missing=() agent file used result gap denied
   credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
@@ -136,17 +137,18 @@ check_operations() {
     agent=${pair%%:*} file=${pair#*:}
     used=$(grep -oE 'lfx_one_github_[a-z_]+' "$file" | sed 's/^lfx_one_github_//' | sort -u)
     result=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" --arg used "$used" '
-      def listed(list; field; value):
-        (list // []) as $l | ($l | length) == 0 or any($l[]; .[field] == value);
+      def listed(list; field; value; hidden_count):
+        (list // []) as $l | (($l | length) == 0 and (hidden_count // 0) == 0) or any($l[]; .[field] == value);
       def hidden(count): (count // 0) > 0;
-      def glob: "^" + (gsub("(?<c>[.+^$(){}|\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+      def glob: "^" + (gsub("(?<c>[.+^$(){}|\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".") | gsub("\\[!"; "[^")) + "$";
       def covers($op): (.operations // ["*"]) as $p | any($p[]; . as $g | $op | test($g | glob));
       ($used | split("\n") | map(select(length > 0))) as $ops
       | [.[] | select(.decision == "ALLOW"
-          and listed(.agents; "full_name"; $a) and listed(.workspaces; "name"; $w))] as $allow
+          and listed(.agents; "full_name"; $a; .hidden_agent_count)
+          and listed(.workspaces; "name"; $w; .hidden_workspace_count))] as $allow
       | [.[] | select(.decision == "DENY"
-          and (listed(.agents; "full_name"; $a) or hidden(.hidden_agent_count))
-          and (listed(.workspaces; "name"; $w) or hidden(.hidden_workspace_count)))] as $deny
+          and (listed(.agents; "full_name"; $a; 0) or hidden(.hidden_agent_count))
+          and (listed(.workspaces; "name"; $w; 0) or hidden(.hidden_workspace_count)))] as $deny
       | [$ops[] | select(. as $op | $allow | any(.[]; covers($op)) | not)] as $gap
       | [$ops[] | select(. as $op | $deny | any(.[]; covers($op)))] as $denied
       | "\($gap | join(","))|\($denied | join(","))"' <<< "$policies") ||

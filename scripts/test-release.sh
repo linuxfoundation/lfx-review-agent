@@ -133,6 +133,10 @@ jq '. + [{id: "hidden", decision: "ALLOW", agents: [{full_name: "linux-foundatio
   hidden_agent_count: 1, workspaces: [{name: "lfx-reviews"}]}]' "$work/policies.json" > "$work/p.json" &&
   mv "$work/p.json" "$work/policies.json"
 run "check_operations does not count an ALLOW with hidden agents" fail "Not allowed in" 'check_operations'
+allow_all | tail -n +2 | with_ids > "$work/policies.json"
+jq '. + [{id: "allhidden", decision: "ALLOW", agents: [], hidden_agent_count: 1, workspaces: []}]' \
+  "$work/policies.json" > "$work/p.json" && mv "$work/p.json" "$work/policies.json"
+run "check_operations does not read an ALLOW with only hidden agents as global" fail "Not allowed in" 'check_operations'
 policies "{\"decision\": \"DENY\", \"agents\": [{\"full_name\": \"linux-foundation~lfx-review-controller\"}], \"workspaces\": [{\"name\": \"lfx-reviews\"}], \"operations\": [\"$op\"]}"
 run "check_operations fails on a matching DENY" fail "Denied in linux-foundation~lfx-reviews for lfx-review-controller: $op" \
   'check_operations'
@@ -140,6 +144,10 @@ policies '{"decision": "DENY", "operations": ["*"]}'
 run "check_operations treats an unscoped DENY as global" fail "Denied in" 'check_operations'
 policies "{\"decision\": \"DENY\", \"workspaces\": [{\"name\": \"lfx-reviews\"}], \"operations\": [\"${op%%_*}_*\"]}"
 run "check_operations matches DENY operations as globs" fail "lfx-review-controller: $op" 'check_operations'
+policies '{"decision": "DENY", "operations": ["[!a-z]*"]}'
+run "check_operations reads a negated glob class as fnmatch does" ok "" 'check_operations'
+policies "{\"decision\": \"DENY\", \"agents\": [{\"full_name\": \"linux-foundation~lfx-review-controller\"}], \"operations\": [\"[!x]*\"]}"
+run "check_operations matches a negated glob class" fail "lfx-review-controller: $op" 'check_operations'
 policies '{"decision": "DENY", "agents": [{"full_name": "linux-foundation~other"}], "operations": ["*"]}'
 run "check_operations ignores a DENY for another agent" ok "" 'check_operations'
 policies '{"decision": "DENY", "agents": [{"full_name": "linux-foundation~other"}], "hidden_agent_count": 1, "operations": ["*"]}'
