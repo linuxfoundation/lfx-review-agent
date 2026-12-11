@@ -143,9 +143,14 @@ job signs in to AWS through GitHub OIDC as the `lfx-review-agent-release`
 role and reads the key into `GUILD_API_KEY`. To rotate the key, update the
 secret; nothing changes in this repository.
 
-The role must trust only
-`repo:linuxfoundation/lfx-review-agent:environment:production` and read
-only this secret, and no other role may read the secret. In particular,
+The role must trust only the subject
+`repo:linuxfoundation@1040002/lfx-review-agent@1408075593:environment:production`
+and read only this secret, and no other role may read the secret. This
+repository's OIDC tokens use immutable subjects, which carry the
+organization and repository IDs (`gh api
+repos/linuxfoundation/lfx-review-agent/actions/oidc/customization/sub`
+shows the prefix). A role that trusts
+`repo:linuxfoundation/lfx-review-agent:...` refuses the token. In particular,
 the secret must not carry the `lfx-v2-github-actions=enabled` tag: that
 tag lets the shared `lfx-v2-github-actions` role read it, whatever role
 this workflow uses. The publish step runs `npm ci`, and package code there
