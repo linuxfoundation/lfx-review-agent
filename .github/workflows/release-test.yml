@@ -4,8 +4,9 @@
 
 name: Release Script Test
 
-# Runs the offline scripts/release.sh tests, which use a stub guild and need
-# no Guild access.
+# Runs the offline scripts/release.sh tests, which use a stub guild, and
+# release.sh check, which compares the version pins. Neither needs Guild
+# access, so a mismatch fails the PR instead of the release.
 "on":
   pull_request:
   push:
@@ -24,3 +25,5 @@ jobs:
           persist-credentials: false
       - name: Run the release script tests
         run: bash scripts/test-release.sh
+      - name: Check release versions
+        run: scripts/release.sh check

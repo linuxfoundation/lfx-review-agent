@@ -210,4 +210,4 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
 | `scripts/test-release.sh` | Offline test for `release.sh`. |
 | `specs/` | Design records for the sweep (001), context limits (002), the documentation check (003) and finding metadata (004). |
-| `.github/workflows/` | Agent version check, license header check, the release script test, and the Release workflow that publishes the agents. |
+| `.github/workflows/` | Agent version check, license header check, the release script test and version check, and the Release workflow that publishes the agents. |
