@@ -117,11 +117,13 @@ state() {
 # publishing code that would call an operation the credential refuses.
 #
 # A matching DENY policy wins over any ALLOW (docs.guild.ai/platform/
-# credential-policies). A DENY that omits agents, workspaces or operations
-# applies to all of them, operations match as globs, and a policy that hides
-# some of its agents or workspaces from this key counts as matching.
+# credential-policies). Both decisions match the same way: a policy that
+# omits agents, workspaces or operations applies to all of them, and
+# operations match as globs. A DENY that hides some of its agents or
+# workspaces from this key counts as matching; an ALLOW that hides them
+# does not.
 check_operations() {
-  local credentials credential policies missing=() agent file used allowed gap denied
+  local credentials credential policies missing=() agent file used result gap denied
   credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
     fail "Could not list the $owner credentials."
   credential=$(jq -r --arg i "$integration" '[.[] | select(.integration.full_name == $i) | .id]
@@ -133,22 +135,24 @@ check_operations() {
       lfx-review-controller:controller/agent.ts; do
     agent=${pair%%:*} file=${pair#*:}
     used=$(grep -oE 'lfx_one_github_[a-z_]+' "$file" | sed 's/^lfx_one_github_//' | sort -u)
-    allowed=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" '.[]
-      | select(.decision == "ALLOW" and any(.agents[]; .full_name == $a) and any(.workspaces[]; .name == $w))
-      | .operations[]' <<< "$policies" | sort -u)
-    gap=$(comm -23 <(echo "$used") <(echo "$allowed") | paste -sd, -)
-    [[ -z $gap ]] || missing+=("Not allowed in $workspace for $agent: $gap. Add a credential policy (controller/README.md), then run the release again.")
-    denied=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" --arg used "$used" '
-      def scoped(list; field; value; hidden):
-        (list // []) as $l | ($l | length) == 0 or any($l[]; .[field] == value) or (hidden // 0) > 0;
+    result=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" --arg used "$used" '
+      def listed(list; field; value):
+        (list // []) as $l | ($l | length) == 0 or any($l[]; .[field] == value);
+      def hidden(count): (count // 0) > 0;
       def glob: "^" + (gsub("(?<c>[.+^$(){}|\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+      def covers($op): (.operations // ["*"]) as $p | any($p[]; . as $g | $op | test($g | glob));
       ($used | split("\n") | map(select(length > 0))) as $ops
+      | [.[] | select(.decision == "ALLOW"
+          and listed(.agents; "full_name"; $a) and listed(.workspaces; "name"; $w))] as $allow
       | [.[] | select(.decision == "DENY"
-          and scoped(.agents; "full_name"; $a; .hidden_agent_count)
-          and scoped(.workspaces; "name"; $w; .hidden_workspace_count))
-        | (.operations // ["*"]) as $patterns
-        | $ops[] | select(. as $op | any($patterns[]; . as $p | $op | test($p | glob)))]
-      | unique | join(",")' <<< "$policies")
+          and (listed(.agents; "full_name"; $a) or hidden(.hidden_agent_count))
+          and (listed(.workspaces; "name"; $w) or hidden(.hidden_workspace_count)))] as $deny
+      | [$ops[] | select(. as $op | $allow | any(.[]; covers($op)) | not)] as $gap
+      | [$ops[] | select(. as $op | $deny | any(.[]; covers($op)))] as $denied
+      | "\($gap | join(","))|\($denied | join(","))"' <<< "$policies") ||
+      fail "Could not read the policies of credential $credential."
+    IFS='|' read -r gap denied <<< "$result"
+    [[ -z $gap ]] || missing+=("Not allowed in $workspace for $agent: $gap. Add a credential policy (controller/README.md), then run the release again.")
     [[ -z $denied ]] || missing+=("Denied in $workspace for $agent: $denied. A DENY credential policy wins over any ALLOW; remove or narrow it, then run the release again.")
   done
   if ((${#missing[@]})); then

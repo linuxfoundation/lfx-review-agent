@@ -81,7 +81,8 @@ run "list_all fails without pagination" fail "No pagination" 'list_all guild age
 versions 0.1.4:PUBLISHED 0.1.5:PUBLISHED 0.1.6:DRAFT
 run "state: this version is the newest published" ok "published" 'state agent 0.1.5'
 run "state: an older published version reports newer" ok "newer" 'state agent 0.1.4'
-run "state: an unpublished version is new" ok "new" 'state agent 0.1.6'
+# shellcheck disable=SC2016 # state runs inside the case, not here
+run "state: an unpublished version is new" ok "[new]" 'echo "[$(state agent 0.1.6)]"'
 versions 0.1.9:PUBLISHED 0.1.10:PUBLISHED
 run "state: versions compare as numbers" ok "newer" 'state agent 0.1.9'
 
@@ -119,6 +120,19 @@ run "check_operations passes when every operation is allowed" ok "" 'check_opera
 allow_all | tail -n +2 | with_ids > "$work/policies.json"
 run "check_operations fails when an operation is not allowed" fail "Not allowed in linux-foundation~lfx-reviews for lfx-review-agent" \
   'check_operations'
+# An ALLOW that lists no agents or workspaces and omits operations grants all.
+echo '[{"id": "0", "decision": "ALLOW", "agents": [], "workspaces": []}]' > "$work/policies.json"
+run "check_operations treats an unscoped ALLOW as global" ok "" 'check_operations'
+allow_all | tail -n +2 | with_ids > "$work/policies.json"
+jq '. + [{id: "glob", decision: "ALLOW", agents: [{full_name: "linux-foundation~lfx-review-agent"}],
+  workspaces: [{name: "lfx-reviews"}], operations: ["*_*"]}]' "$work/policies.json" > "$work/p.json" &&
+  mv "$work/p.json" "$work/policies.json"
+run "check_operations matches ALLOW operations as globs" ok "" 'check_operations'
+allow_all | tail -n +2 | with_ids > "$work/policies.json"
+jq '. + [{id: "hidden", decision: "ALLOW", agents: [{full_name: "linux-foundation~other"}],
+  hidden_agent_count: 1, workspaces: [{name: "lfx-reviews"}]}]' "$work/policies.json" > "$work/p.json" &&
+  mv "$work/p.json" "$work/policies.json"
+run "check_operations does not count an ALLOW with hidden agents" fail "Not allowed in" 'check_operations'
 policies "{\"decision\": \"DENY\", \"agents\": [{\"full_name\": \"linux-foundation~lfx-review-controller\"}], \"workspaces\": [{\"name\": \"lfx-reviews\"}], \"operations\": [\"$op\"]}"
 run "check_operations fails on a matching DENY" fail "Denied in linux-foundation~lfx-reviews for lfx-review-controller: $op" \
   'check_operations'
