@@ -142,7 +142,10 @@ secret; nothing changes in this repository.
 
 The role must trust only
 `repo:linuxfoundation/lfx-review-agent:environment:production` and read
-only this secret. The publish step runs `npm ci`, and package code there
+only this secret, and no other role may read the secret. In particular,
+the secret must not carry the `lfx-v2-github-actions=enabled` tag: that
+tag lets the shared `lfx-v2-github-actions` role read it, whatever role
+this workflow uses. The publish step runs `npm ci`, and package code there
 can request a new OIDC token. With a role that reads one secret, signing
 in again gives that code nothing it does not already have in
 `GUILD_API_KEY`. A shared role, such as `lfx-v2-github-actions`, would give
