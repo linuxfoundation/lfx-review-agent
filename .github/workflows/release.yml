@@ -27,6 +27,9 @@ jobs:
   check:
     name: Check versions
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,14 +44,31 @@ jobs:
           fi
       - name: Check versions
         run: scripts/release.sh check
+      # GitHub creates a missing environment, with no protection, when a job
+      # names it. Stop before the publish job can do that.
+      - name: Check that the production environment is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          env_api="repos/${{ github.repository }}/environments/production"
+          rules="The production environment needs required reviewers and deployments from release tags only (README, Releasing)."
+          env_json=$(gh api "$env_api") || { echo "::error::$rules"; exit 1; }
+          reviewers=$(jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length' <<< "$env_json")
+          custom=$(jq -r '.deployment_branch_policy.custom_branch_policies // false' <<< "$env_json")
+          if ((reviewers == 0)) || [[ $custom != true ]]; then
+            echo "::error::$rules"
+            exit 1
+          fi
+          # Every deployment rule must name tags, and at least one must exist.
+          gh api "$env_api/deployment-branch-policies" --jq '.branch_policies' |
+            jq -e 'length > 0 and all(.type == "tag")' > /dev/null || { echo "::error::$rules"; exit 1; }
 
   publish:
     name: Publish to Guild
     needs: check
     runs-on: ubuntu-latest
-    # Requires a maintainer's approval. The AWS role's trust policy names
-    # this environment's OIDC subject, so other jobs in this repository
-    # cannot sign in as the role.
+    # Requires a maintainer's approval (the check job confirms the rules).
+    # The AWS role trusts only this environment's OIDC subject.
     environment: production
     permissions:
       contents: read
@@ -66,25 +86,20 @@ jobs:
       # The Guild API key lives in AWS Secrets Manager, read through GitHub
       # OIDC (the lfx-v2-gatekeeper pattern), not in a GitHub secret. The
       # action masks the value and exports it as GUILD_API_KEY for the steps
-      # after it, so it comes last before Publish.
+      # after it. Publish runs npm ci, and package code there can request a
+      # new OIDC token, so the role must read nothing but this one secret:
+      # then signing in again gains nothing that GUILD_API_KEY does not give.
       - name: Sign in to AWS
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           audience: sts.amazonaws.com
-          role-to-assume: arn:aws:iam::450177423209:role/lfx-v2-github-actions
+          role-to-assume: arn:aws:iam::450177423209:role/lfx-review-agent-release
           aws-region: us-west-2
       - name: Read the Guild API key
         uses: aws-actions/aws-secretsmanager-get-secrets@2cb1a461cbd4865ac4299648312e4704c646cd53 # v3.0.1
         with:
           secret-ids: |
             GUILD_API_KEY, /cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token
-      # The role reads every secret tagged for it, and Publish runs npm ci,
-      # so drop the AWS session before any package code runs.
-      - name: Sign out of AWS
-        run: |
-          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
-            echo "$name=" >> "$GITHUB_ENV"
-          done
       - name: Publish
         env:
           GUILD_AUTO_UPDATE_DISABLE: "1"

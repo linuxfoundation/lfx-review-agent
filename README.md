@@ -114,7 +114,9 @@ The review workspace installs auto-update, so publishing is the deploy.
    `scripts/release.sh check`: the `guild.yaml` operations pin equals
    `ops_version`, the controller's `calls` reference equals the `PROMPT.md`
    version, and the controller lockfile has its own version and the zod
-   that Guild's runtime requires.
+   that Guild's runtime requires. It also stops unless the `production`
+   environment exists with required reviewers and deployments from release
+   tags only: GitHub would create a missing environment with no rules.
 2. The publish job runs in the `production` environment, after a
    maintainer approves it, and runs `scripts/release.sh publish`:
    - It skips each agent whose version is already published, and stops if
@@ -133,12 +135,19 @@ The workflow authenticates with an account API key owned by the
 plus read access to the credential policies and to Guild's npm registry.
 The key is in AWS Secrets Manager, not in a GitHub secret:
 `/cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token` in
-the LFX Product (Core) account (`450177423209`), `us-west-2`, tagged
-`lfx-v2-github-actions=enabled`. The publish job signs in to AWS through
-GitHub OIDC as the `lfx-v2-github-actions` role, whose trust policy must
-allow this repository's `production` environment, and reads the key into
-`GUILD_API_KEY`. To rotate the key, update the secret; nothing changes in
-this repository.
+the LFX Product (Core) account (`450177423209`), `us-west-2`. The publish
+job signs in to AWS through GitHub OIDC as the `lfx-review-agent-release`
+role and reads the key into `GUILD_API_KEY`. To rotate the key, update the
+secret; nothing changes in this repository.
+
+The role must trust only
+`repo:linuxfoundation/lfx-review-agent:environment:production` and read
+only this secret. The publish step runs `npm ci`, and package code there
+can request a new OIDC token. With a role that reads one secret, signing
+in again gives that code nothing it does not already have in
+`GUILD_API_KEY`. A shared role, such as `lfx-v2-github-actions`, would give
+it every secret that role can read, and would let every repository that
+role trusts read this key.
 
 The `production` environment requires a maintainer's approval and allows
 only release tags. A pre-release does not publish until it is changed to
