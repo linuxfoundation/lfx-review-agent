@@ -115,7 +115,7 @@ The review workspace installs auto-update, so publishing is the deploy.
    `ops_version`, the controller's `calls` reference equals the `PROMPT.md`
    version, and the controller lockfile has its own version and the zod
    that Guild's runtime requires.
-2. The publish job runs in the `guild-production` environment, after a
+2. The publish job runs in the `production` environment, after a
    maintainer approves it, and runs `scripts/release.sh publish`:
    - It skips each agent whose version is already published, and stops if
      Guild has a newer published version, so an old tag never rolls an
@@ -129,12 +129,20 @@ The review workspace installs auto-update, so publishing is the deploy.
      waits for the triggers.
 
 The workflow authenticates with an account API key owned by the
-`linux-foundation` org, stored as the `GUILD_API_KEY` secret of the
-`guild-production` environment. It needs `agents:write` and
-`workspaces:read`, plus read access to the credential policies and to
-Guild's npm registry. The environment requires a maintainer's approval and
-allows only release tags. A pre-release does not publish until it is
-changed to a release.
+`linux-foundation` org. It needs `agents:write` and `workspaces:read`,
+plus read access to the credential policies and to Guild's npm registry.
+The key is in AWS Secrets Manager, not in a GitHub secret:
+`/cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token` in
+the LFX Product (Core) account (`450177423209`), `us-west-2`, tagged
+`lfx-v2-github-actions=enabled`. The publish job signs in to AWS through
+GitHub OIDC as the `lfx-v2-github-actions` role, whose trust policy must
+allow this repository's `production` environment, and reads the key into
+`GUILD_API_KEY`. To rotate the key, update the secret; nothing changes in
+this repository.
+
+The `production` environment requires a maintainer's approval and allows
+only release tags. A pre-release does not publish until it is changed to
+a release.
 
 A maintainer can run the same steps locally after `guild auth login`:
 
