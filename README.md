@@ -170,7 +170,9 @@ scripts/release.sh publish             # needs a clean working tree
 
 Before releasing a change to the GitHub operations an agent calls, run the
 dry run while signed in to Guild. It is the only run that checks the
-credential policies until Guild accepts API keys for them.
+credential policies until Guild accepts API keys for them. Unset
+`GUILD_API_KEY` first: the Guild CLI uses an exported key instead of the
+session, and the policy check then stops.
 
 The manual commands are in [Publishing](controller/README.md#publishing).
 

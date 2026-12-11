@@ -168,7 +168,7 @@ run "check_operations counts a DENY with hidden agents as matching" fail "Denied
 policies
 run "check_operations warns and skips when the policy list rejects the API key" ok "::warning::Guild does not accept an API key" \
   'GITHUB_ACTIONS=true GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
-run "check_operations fails on an API key rejection outside GitHub Actions" fail "Could not list the policies" \
+run "check_operations fails on an API key rejection outside GitHub Actions" fail "Unset GUILD_API_KEY" \
   'unset GITHUB_ACTIONS; GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
 run "check_operations fails on an API key rejection without an API key" fail "Could not list the policies" \
   'unset GUILD_API_KEY; GITHUB_ACTIONS=true STUB_FAIL_POLICIES=api-key check_operations'

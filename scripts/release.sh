@@ -141,8 +141,11 @@ check_operations() {
   errors=$(mktemp)
   if ! policies=$(list_all guild credentials policy list "$credential" 2> "$errors"); then
     cat "$errors" >&2
-    if [[ ${GITHUB_ACTIONS:-} == true && ${GUILD_API_KEY:-} ]] && grep -q 'GUILD_API_KEY was rejected' "$errors"; then
+    if [[ ${GUILD_API_KEY:-} ]] && grep -q 'GUILD_API_KEY was rejected' "$errors"; then
       rm -f -- "$errors"
+      if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+        fail "Guild does not accept an API key for credential policies. Unset GUILD_API_KEY and run again signed in with guild auth login."
+      fi
       echo "::warning::Guild does not accept an API key for credential policies, so the grants were not checked. Run scripts/release.sh publish --dry-run while signed in to Guild before releasing a change to the GitHub operations an agent calls."
       return 0
     fi
