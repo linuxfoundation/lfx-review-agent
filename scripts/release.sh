@@ -28,6 +28,23 @@ message="Release ${RELEASE_TAG:-$(git describe --tags --always)}"
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
+# Runs a Guild list command page by page and prints every item as one JSON
+# array, so no list is cut off at the first page.
+list_all() {
+  local offset=0 page items='[]'
+  while :; do
+    page=$("$@" --limit 100 --offset "$offset" --mode json --non-interactive) || return 1
+    # On stdin, not as an argument: a long list passes Linux's 128 KB limit.
+    items=$(printf '%s\n%s\n' "$items" "$page" | jq -cs '.[0] + .[1].items') || return 1
+    case $(jq -r .pagination.has_more <<< "$page") in
+      false) break ;;
+      true) offset=$((offset + 100)) ;;
+      *) echo "::error::No pagination in the output of: $*" >&2; return 1 ;;
+    esac
+  done
+  echo "$items"
+}
+
 # shellcheck disable=SC2016 # the backticks are literal
 prompt_version=$(sed -nE '/review agent version \*\*`[0-9]+\.[0-9]+\.[0-9]+`\*\*/{
   s/.*\*\*`([0-9]+\.[0-9]+\.[0-9]+)`\*\*.*/\1/p
@@ -65,12 +82,10 @@ check() {
 # published version: publishing an older tag must not roll an agent back.
 state() {
   local agent=$1 version=$2 versions
-  versions=$(guild agent versions "$owner~$agent" --limit 100 --mode json --non-interactive) ||
+  versions=$(list_all guild agent versions "$owner~$agent") ||
     fail "Could not list the versions of $owner~$agent."
-  [[ $(jq -r .pagination.has_more <<< "$versions") == false ]] ||
-    fail "More than 100 versions of $owner~$agent; raise the limit in scripts/release.sh."
   jq -r --arg v "$version" '
-    [.items[] | select(.status == "PUBLISHED") | .version_number] as $published
+    [.[] | select(.status == "PUBLISHED") | .version_number] as $published
     | if ($published | index($v)) then "published"
       elif ($published | map(split(".") | map(tonumber)) | max // [0]) > ($v | split(".") | map(tonumber))
         then "newer"
@@ -82,20 +97,18 @@ state() {
 # publishing code that would call an operation the credential refuses.
 check_operations() {
   local credentials credential policies missing=() agent file used allowed gap
-  credentials=$(guild credentials list --owner "$owner" --search lfx-one-github --mode json --non-interactive) ||
+  credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
     fail "Could not list the $owner credentials."
-  credential=$(jq -r --arg i "$integration" '[(.items // .)[] | select(.integration.full_name == $i) | .id]
+  credential=$(jq -r --arg i "$integration" '[.[] | select(.integration.full_name == $i) | .id]
     | if length == 1 then .[0] else empty end' <<< "$credentials")
   [[ $credential ]] || fail "Expected one $integration credential."
-  policies=$(guild credentials policy list "$credential" --limit 100 --mode json --non-interactive) ||
+  policies=$(list_all guild credentials policy list "$credential") ||
     fail "Could not list the policies of credential $credential."
-  [[ $(jq -r .pagination.has_more <<< "$policies") == false ]] ||
-    fail "More than 100 policies on credential $credential; raise the limit in scripts/release.sh."
   for pair in lfx-review-agent:guild.yaml lfx-review-operations:controller/review-operations.ts \
       lfx-review-controller:controller/agent.ts; do
     agent=${pair%%:*} file=${pair#*:}
     used=$(grep -oE 'lfx_one_github_[a-z_]+' "$file" | sed 's/^lfx_one_github_//' | sort -u)
-    allowed=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" '(.items // .)[]
+    allowed=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" '.[]
       | select(.decision == "ALLOW" and any(.agents[]; .full_name == $a) and any(.workspaces[]; .name == $w))
       | .operations[]' <<< "$policies" | sort -u)
     gap=$(comm -23 <(echo "$used") <(echo "$allowed") | paste -sd, -)
@@ -149,11 +162,9 @@ publish_controller() {
 wait_for_triggers() {
   local agent=$1 version=$2 triggers stale
   for _ in $(seq 30); do
-    triggers=$(guild trigger list --workspace "$workspace" --limit 500 --mode json --non-interactive) ||
+    triggers=$(list_all guild trigger list --workspace "$workspace") ||
       fail "Could not list the triggers in $workspace."
-    [[ $(jq -r .pagination.has_more <<< "$triggers") == false ]] ||
-      fail "More than 500 triggers in $workspace; raise the limit in scripts/release.sh."
-    stale=$(jq -r --arg a "$agent" --arg v "$version" '[.items[]
+    stale=$(jq -r --arg a "$agent" --arg v "$version" '[.[]
       | select(.workspace_agent.agent.name == $a and .workspace_agent.agent_version.version_number != $v)] | length' <<< "$triggers")
     if [[ $stale == 0 ]]; then
       echo "Every $agent trigger runs $version."
