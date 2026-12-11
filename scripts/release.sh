@@ -180,17 +180,19 @@ publish() {
   check_operations
   if ((${#steps[@]} == 0)); then
     echo "Nothing to publish."
-    return
+  else
+    npm_login
+    run_tests
   fi
-  npm_login
-  run_tests
   if [[ $dry_run == true ]]; then
-    echo "Dry run: would publish ${steps[*]}."
+    if ((${#steps[@]})); then echo "Dry run: would publish ${steps[*]}."; fi
     return
   fi
-  for step in "${steps[@]}"; do
+  for step in ${steps[@]+"${steps[@]}"}; do
     "publish_$step"
   done
+  # Also on a re-run that publishes nothing: a run that timed out here must
+  # not pass on the next attempt without checking again.
   wait_for_triggers lfx-review-agent "$prompt_version"
   wait_for_triggers lfx-review-controller "$controller_version"
 }
