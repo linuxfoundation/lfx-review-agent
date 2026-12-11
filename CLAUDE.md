@@ -22,6 +22,10 @@ webhook trigger runs before it calls the reviewer.
 | `scripts/re-review-trigger.sh` | Adds the `@lfx-one re-review` comment filter to existing re-review triggers and activates them. |
 | `controller/` | TypeScript pre-check and review operations agent; run `npm ci` and `npm test` in that directory. |
 | `scripts/test-sweep-trigger.py` | Offline sweep test; run with `python3`. |
+| `scripts/release.sh` | Checks versions and publishes the three agents; the Release workflow runs it. |
+| `scripts/test-release.sh` | Offline `release.sh` test with a stub `guild`; run with `bash` after changing `release.sh`. |
+| `.github/workflows/release.yml` | Release workflow: publishes the agents when a maintainer publishes a GitHub release. |
+| `.github/workflows/release-test.yml` | Runs `scripts/test-release.sh` and `scripts/release.sh check` on every PR and push to `main`. |
 | `.markdownlint.json` | Lint config (80 columns; tables and code blocks exempt). |
 
 `guild.json`, `.guild/cache/` and `.npmrc` are local Guild files, excluded
@@ -31,7 +35,10 @@ through `.git/info/exclude`. Never commit them.
 
 - `github` (`linuxfoundation/lfx-review-agent`): the source of truth.
 - `origin` (Guild git host): a deploy target. Do not force-push to it
-  without asking. `guild agent save` is run by the maintainer, not by Claude.
+  without asking. Publishing runs from the Release workflow or a
+  maintainer's `scripts/release.sh publish`, never from Claude. Claude may
+  run `scripts/release.sh check` and `scripts/release.sh publish --dry-run`,
+  which make only read calls.
 
 ## Editing PROMPT.md
 
@@ -75,10 +82,9 @@ through `.git/info/exclude`. Never commit them.
   rerunning the script for every onboarded repository.
 - Every PR that changes what Guild deploys (`PROMPT.md`, `guild.yaml`)
   bumps the version in the "Agent version" section of `PROMPT.md` to the
-  next patch. Publish with `guild agent save --publish --version-number
-  <that version> -m "..."` so the version Guild records matches the one the
-  start comment shows. The Agent Version Check workflow fails a PR that
-  changes either file without raising the version.
+  next patch. The release publishes that version, so the version Guild
+  records matches the one the start comment shows. The Agent Version Check
+  workflow fails a PR that changes either file without raising the version.
 - When the prompt version changes, update the reviewer `calls` reference in
   `controller/agent.ts` and its deployment version in `controller/README.md`.
   Publish the Native reviewer before rebuilding and publishing the controller.
@@ -90,7 +96,11 @@ through `.git/info/exclude`. Never commit them.
 The operations agent version is pinned in `guild.yaml` and in
 `controller/stage-operations.sh` (`ops_version`). Bump both when the staged
 agent code or its build inputs change. Update the publish command in
-`controller/README.md` to match.
+`controller/README.md` to match. Bump the controller version in
+`package.json` and `package-lock.json` when `agent.ts`, `metadata.ts`,
+`preflight.ts`, `tsconfig.json` or the package inputs change: the release
+skips a version Guild already published, and the Agent Version Check
+workflow fails a PR that changes them without a bump.
 
 - Give exported functions an explicit return type when callers read
   fields that only some return paths set. `historyScope` returns `Scope`

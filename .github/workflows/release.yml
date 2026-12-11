@@ -1,0 +1,120 @@
+---
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+
+name: Release
+
+# Publishes the Guild agents when a maintainer publishes a GitHub release.
+# Each agent whose version is already published is skipped, so a failed run
+# can be re-run. "released" fires when a release is published, or when a
+# pre-release becomes a release; a pre-release alone does not publish. See
+# "Releasing" in README.md.
+"on":
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+# GitHub runs "shell: bash" as bash -eo pipefail; without it a step runs as
+# bash -e, and a failed command early in a pipeline goes unnoticed.
+defaults:
+  run:
+    shell: bash
+
+# One release at a time. queue: max keeps every queued release waiting in
+# order; the default (single) would cancel a pending release when another
+# arrives, so a valid release could be dropped behind one that fails.
+concurrency:
+  group: guild-release
+  cancel-in-progress: false
+  queue: max
+
+# Both jobs check out github.sha, the commit the tag named when the release
+# was published, so moving the tag during the approval wait changes nothing.
+jobs:
+  check:
+    name: Check versions
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release a tag on main; this commit is not on origin/main."
+            exit 1
+          fi
+      - name: Test the release script
+        run: bash scripts/test-release.sh
+      - name: Check versions
+        run: scripts/release.sh check
+      # GitHub creates a missing environment, with no protection, when a job
+      # names it. Stop before the publish job can do that.
+      - name: Check that the production environment is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          env_api="repos/${{ github.repository }}/environments/production"
+          rules="The production environment needs required reviewers and deployments from release tags only (README, Releasing)."
+          env_json=$(gh api "$env_api") || { echo "::error::$rules"; exit 1; }
+          reviewers=$(jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length' <<< "$env_json")
+          custom=$(jq -r '.deployment_branch_policy.custom_branch_policies // false' <<< "$env_json")
+          if ((reviewers == 0)) || [[ $custom != true ]]; then
+            echo "::error::$rules"
+            exit 1
+          fi
+          # Every deployment rule, on every page, must name tags, and at least
+          # one must exist.
+          gh api --paginate "$env_api/deployment-branch-policies?per_page=100" --jq '.branch_policies[]' |
+            jq -s -e 'length > 0 and all(.type == "tag")' > /dev/null || { echo "::error::$rules"; exit 1; }
+
+  publish:
+    name: Publish to Guild
+    needs: check
+    runs-on: ubuntu-latest
+    # Requires a maintainer's approval (the check job confirms the rules).
+    # The AWS role trusts only this environment's OIDC subject.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the Guild CLI
+        run: npm install --global @guildai/cli@0.33.0
+      # The Guild API key lives in AWS Secrets Manager, read through GitHub
+      # OIDC (the lfx-v2-gatekeeper pattern), not in a GitHub secret. The
+      # action masks the value and exports it as GUILD_API_KEY for the steps
+      # after it. Publish runs npm ci, and package code there can request a
+      # new OIDC token, so the role must read nothing but this one secret:
+      # then signing in again gains nothing that GUILD_API_KEY does not give.
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          audience: sts.amazonaws.com
+          role-to-assume: arn:aws:iam::450177423209:role/lfx-review-agent-release
+          aws-region: us-west-2
+      - name: Read the Guild API key
+        uses: aws-actions/aws-secretsmanager-get-secrets@2cb1a461cbd4865ac4299648312e4704c646cd53 # v3.0.1
+        with:
+          secret-ids: |
+            GUILD_API_KEY, /cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token
+      - name: Publish
+        env:
+          GUILD_AUTO_UPDATE_DISABLE: "1"
+          GUILD_TELEMETRY_DISABLE: "1"
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: scripts/release.sh publish

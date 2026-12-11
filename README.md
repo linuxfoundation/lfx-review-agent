@@ -94,16 +94,79 @@ git remote add github git@github.com:linuxfoundation/lfx-review-agent.git
 
 Changes go through a pull request on GitHub. Each PR that changes
 `PROMPT.md` or `guild.yaml` bumps the version in the "Agent version" section
-of `PROMPT.md`, which the start comment shows; the Agent Version Check
-workflow fails the PR otherwise. After merging such a PR, pull `main` and
-publish with that version:
-
-```bash
-guild agent save --publish --version-number <version> -m "<summary> (PR #<n>)"
-```
+of `PROMPT.md`, which the start comment shows. A PR that changes the staged
+operations agent bumps its version, and a PR that changes the controller
+bumps `controller/package.json`. The Agent Version Check workflow fails the
+PR otherwise.
 
 `guild.json` (the Guild agent ID) stays untracked, as Guild's
 `.git/info/exclude` sets up; the agent is `linux-foundation~lfx-review-agent`.
+
+## Releasing
+
+A maintainer publishes a GitHub release with a tag on `main`. The Release
+workflow (`.github/workflows/release.yml`) then publishes the three agents
+in order: the operations agent, the Native reviewer, then the controller.
+The review workspace installs auto-update, so publishing is the deploy.
+GitHub runs the workflow file from the tagged commit, so a tag on a commit
+from before the workflow was added starts nothing.
+
+1. The check job checks out the commit the tag named when the release was
+   published, stops unless that commit is on `main`, and runs
+   `scripts/release.sh check`: the `guild.yaml` operations pin equals
+   `ops_version`, the controller's `calls` reference equals the `PROMPT.md`
+   version, and the controller lockfile has its own version and the zod
+   that Guild's runtime requires. It also stops unless the `production`
+   environment exists with required reviewers and deployments from release
+   tags only: GitHub would create a missing environment with no rules.
+2. The publish job runs in the `production` environment, after a
+   maintainer approves it, and runs `scripts/release.sh publish`:
+   - It skips each agent whose version is already published, and stops if
+     Guild has a newer published version, so an old tag never rolls an
+     agent back. A failed run can be re-run.
+   - It stops when an agent's code calls a GitHub operation that no
+     credential policy allows for it in the review workspace, or that a
+     DENY policy blocks (DENY wins over ALLOW). Fix the policy first (see
+     [Credential policy](#credential-policy)).
+   - It runs the controller tests, publishes each new version, and waits
+     until every reviewer and controller trigger runs the new version. It
+     fails if it finds no trigger for an agent. A re-run with nothing new
+     skips the tests and publishing but still waits for the triggers.
+
+The workflow authenticates with an account API key owned by the
+`linux-foundation` org. It needs `agents:write` and `workspaces:read`,
+plus read access to the credential policies and to Guild's npm registry.
+The key is in AWS Secrets Manager, not in a GitHub secret:
+`/cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token` in
+the LFX Product (Core) account (`450177423209`), `us-west-2`. The publish
+job signs in to AWS through GitHub OIDC as the `lfx-review-agent-release`
+role and reads the key into `GUILD_API_KEY`. To rotate the key, update the
+secret; nothing changes in this repository.
+
+The role must trust only
+`repo:linuxfoundation/lfx-review-agent:environment:production` and read
+only this secret, and no other role may read the secret. In particular,
+the secret must not carry the `lfx-v2-github-actions=enabled` tag: that
+tag lets the shared `lfx-v2-github-actions` role read it, whatever role
+this workflow uses. The publish step runs `npm ci`, and package code there
+can request a new OIDC token. With a role that reads one secret, signing
+in again gives that code nothing it does not already have in
+`GUILD_API_KEY`. A shared role, such as `lfx-v2-github-actions`, would give
+it every secret that role can read, and would let every repository that
+role trusts read this key.
+
+The `production` environment requires a maintainer's approval and allows
+only release tags. A pre-release does not publish until it is changed to
+a release.
+
+A maintainer can run the same steps locally after `guild auth login`:
+
+```bash
+scripts/release.sh publish --dry-run   # Guild reads only, no tests
+scripts/release.sh publish             # needs a clean working tree
+```
+
+The manual commands are in [Publishing](controller/README.md#publishing).
 
 ## Time source
 
