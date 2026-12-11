@@ -255,7 +255,7 @@ publish() {
   local dry_run=$1 agent version current steps=()
   check
   [[ $dry_run == true ]] || require_clean_tree
-  guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Set GUILD_API_KEY or run guild auth login."
+  guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Run guild auth login; the Release workflow sets GUILD_API_KEY itself."
   for entry in "lfx-review-operations $ops_version operations" "lfx-review-agent $prompt_version reviewer" \
       "lfx-review-controller $controller_version controller"; do
     read -r agent version step <<< "$entry"
