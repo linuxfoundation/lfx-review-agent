@@ -134,8 +134,15 @@ from before the workflow was added starts nothing.
      skips the tests and publishing but still waits for the triggers.
 
 The workflow authenticates with an account API key owned by the
-`linux-foundation` org. It needs `agents:write` and `workspaces:read`,
-plus read access to the credential policies and to Guild's npm registry.
+`linux-foundation` org, with the scopes
+`agents:write,workspaces:read,integrations:read`. `agents:write` covers the
+version lookups and publishing, `workspaces:read` the trigger list, and
+`integrations:read` the credential and policy lists: without it the run
+stops with "This credential lacks the integrations:read scope". Guild
+keys cannot be edited, so a missing scope means a new key (`guild api-key
+create --owner linux-foundation --scopes ...`). Whether the key also reads
+Guild's npm registry is first tested by a release that publishes a new
+version.
 The key is in AWS Secrets Manager, not in a GitHub secret:
 `/cloudops/managed-secrets/cloud/guild/lfx-review-agent-release-token` in
 the LFX Product (Core) account (`450177423209`), `us-west-2`. The publish
@@ -145,12 +152,7 @@ secret; nothing changes in this repository.
 
 The role must trust only the subject
 `repo:linuxfoundation@1040002/lfx-review-agent@1408075593:environment:production`
-and read only this secret, and no other role may read the secret. This
-repository's OIDC tokens use immutable subjects, which carry the
-organization and repository IDs (`gh api
-repos/linuxfoundation/lfx-review-agent/actions/oidc/customization/sub`
-shows the prefix). A role that trusts
-`repo:linuxfoundation/lfx-review-agent:...` refuses the token. In particular,
+and read only this secret, and no other role may read the secret. In particular,
 the secret must not carry the `lfx-v2-github-actions=enabled` tag: that
 tag lets the shared `lfx-v2-github-actions` role read it, whatever role
 this workflow uses. The publish step runs `npm ci`, and package code there
@@ -159,6 +161,13 @@ in again gives that code nothing it does not already have in
 `GUILD_API_KEY`. A shared role, such as `lfx-v2-github-actions`, would give
 it every secret that role can read, and would let every repository that
 role trusts read this key.
+
+This repository's OIDC tokens use immutable subjects, which carry the
+organization and repository IDs, so a role that trusts
+`repo:linuxfoundation/lfx-review-agent:...` refuses the token. `gh api
+repos/linuxfoundation/lfx-review-agent/actions/oidc/customization/sub`
+shows the setting: `use_immutable_subject` is `true`, and
+`sub_claim_prefix` is the subject up to `:environment:production`.
 
 The `production` environment requires a maintainer's approval and allows
 only release tags. A pre-release does not publish until it is changed to
