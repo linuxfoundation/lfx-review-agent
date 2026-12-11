@@ -16,11 +16,11 @@ import {
   reportedReviewIds,
 } from "./preflight.js";
 
-import { prMetadata, reviewMetadata, commentMetadata, eventMetadata } from "./metadata.js";
+import { prMetadata, reviewMetadata, commentMetadata, eventMetadata, listItems } from "./metadata.js";
 
 const inputSchema = z.object({ type: z.literal("text"), text: z.string() });
 const outputSchema = z.object({ type: z.literal("text"), text: z.string() });
-const reviewer = guildAgentTool({ inputSchema: z.object({ text: z.string() }), outputSchema, calls: "@guildai/linux-foundation~lfx-review-agent@0.1.39" });
+const reviewer = guildAgentTool({ inputSchema: z.object({ text: z.string() }), outputSchema, calls: "@guildai/linux-foundation~lfx-review-agent@0.1.40" });
 function withOutput<I, O>(source: Pick<Tool<I>, "inputSchema">, endpoint: Endpoint, outputSchema: z.ZodType<O>): Tool<I, O> {
   return guildServiceTool("lfx-one-github", {
     description: endpoint.description, inputSchema: source.inputSchema, outputSchema,
@@ -57,7 +57,7 @@ async function repairEscapedMarkers(
     const after: z.infer<typeof reviewMetadata>[] = [];
     let page = 1;
     while (true) {
-      const batch = reviewMetadata.array().parse(await task.tools.lfx_one_github_pulls_list_reviews({ ...params, per_page: 100, page }));
+      const batch = reviewMetadata.array().parse(listItems(await task.tools.lfx_one_github_pulls_list_reviews({ ...params, per_page: 100, page }), "pulls_list_reviews"));
       after.push(...batch);
       if (batch.length < 100) break;
       page += 1;
@@ -104,24 +104,24 @@ async function run(
     }
     let page = 1;
     while (true) {
-      const batch = reviewMetadata.array().parse(await task.tools.lfx_one_github_pulls_list_reviews({
+      const batch = reviewMetadata.array().parse(listItems(await task.tools.lfx_one_github_pulls_list_reviews({
         ...params,
         per_page: 100,
         page,
-      }));
+      }), "pulls_list_reviews"));
       reviews.push(...batch);
       if (batch.length < 100) break;
       page += 1;
     }
     page = 1;
     while (true) {
-      const batch = commentMetadata.array().parse(await task.tools.lfx_one_github_issues_list_comments({
+      const batch = commentMetadata.array().parse(listItems(await task.tools.lfx_one_github_issues_list_comments({
         owner: params.owner,
         repo: params.repo,
         issue_number: details.number,
         per_page: 100,
         page,
-      }));
+      }), "issues_list_comments"));
       comments.push(...batch);
       if (batch.length < 100) break;
       page += 1;
@@ -129,6 +129,7 @@ async function run(
   } catch (error) {
     // Fail open: a failed read or an unexpected response shape must not drop
     // the review. The reviewer gets the original input and reads GitHub itself.
+    // A projected list is unwrapped by listItems; one missing items lands here.
     const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 200);
     const result = await task.tools.reviewer({ text: input.text });
     return { type: "text" as const, text: `Fallback: controller read failed (${reason}). ${result.text}` };
@@ -165,7 +166,7 @@ async function run(
         const after = [];
         let noticePage = 1;
         while (true) {
-          const batch = commentMetadata.array().parse(await task.tools.lfx_one_github_issues_list_comments({ ...issue, per_page: 100, page: noticePage }));
+          const batch = commentMetadata.array().parse(listItems(await task.tools.lfx_one_github_issues_list_comments({ ...issue, per_page: 100, page: noticePage }), "issues_list_comments"));
           after.push(...batch);
           if (batch.length < 100) break;
           noticePage += 1;
@@ -197,9 +198,9 @@ async function run(
       const ready: z.infer<typeof eventMetadata>[] = [];
       let page = 1;
       while (true) {
-        const batch = eventMetadata.array().parse(await task.tools.lfx_one_github_issues_list_events({
+        const batch = eventMetadata.array().parse(listItems(await task.tools.lfx_one_github_issues_list_events({
           owner: params.owner, repo: params.repo, issue_number: details.number, per_page: 100, page,
-        }));
+        }), "issues_list_events"));
         ready.push(...batch.filter((e) => e.event === "ready_for_review"));
         if (batch.length < 100) break;
         page += 1;

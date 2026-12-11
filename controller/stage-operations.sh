@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 set -euo pipefail
 cd "$(dirname "$0")"
-ops_version=0.1.4
+ops_version=0.1.5
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 # Keep staged files and package rewrites in sync with .github/workflows/agent-version-check.yml.

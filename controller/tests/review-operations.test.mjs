@@ -570,3 +570,44 @@ test("claim allows one minute of clock skew", async t => {
     assert.equal(comments.length, seconds <= 60 ? 1 : 0);
   }
 });
+
+// Guild's shape for a tool result over about 73,000 characters. Synthetic data only.
+function project(tools, drop = 0) {
+  for (const name of ["lfx_one_github_issues_list_comments", "lfx_one_github_pulls_list_reviews"]) {
+    const list = tools[name];
+    tools[name] = async args => { const rows = await list(args);
+      return {_meta:{originalChars:84000, projected:true, projectedChars:73000, resultId:"result-1", totalItems:rows.length}, items:rows.slice(drop)}; };
+  }
+}
+test("claim, check, submit and finish read projected comments and reviews across pages", async () => {
+  const {call, tools, comments, reviews, labels} = sandbox();
+  project(tools);
+  for (let id=1; id<=100; id++) comments.push({id, user:{login:"bot"}, body:"Large bot comment"});
+  const claim = await call("claim", {notice});
+  assert.equal(claim.status, "owner");
+  assert.equal(claim.comment_id, 101);
+  const {checked} = await call("check", {comment_id:101});
+  for (let id=1; id<=100; id++) reviews.push({id, user:{login:"bot"}, state:"COMMENTED", body:"Bot review"});
+  const submitted = await call("submit", {comment_id:101, checked, review:{event:"COMMENT", commit_id:"old", body}});
+  assert.equal(submitted.status, "submitted");
+  assert.equal((await call("submit", {comment_id:101, checked, review:{event:"COMMENT", commit_id:"old", body}})).status, "already_submitted");
+  const finished = await call("finish", {comment_id:101, recap:"Done."});
+  assert.equal(finished.review_url, "/reviews/101");
+  assert.equal(labels.has("pending"), false);
+});
+test("a projected list missing items fails closed and claims nothing", async () => {
+  const {call, tools, comments, labels} = sandbox();
+  project(tools, 1);
+  await assert.rejects(call("claim", {notice}), /issues_list_comments returned a projected list with 0 of 1 items/);
+  assert.equal(labels.has("pending"), true);
+  assert.equal(comments.length, 1);
+  assert.doesNotMatch(comments[0].body, /superseded/);
+  await assert.rejects(call("check"), /issues_list_comments returned a projected list with 0 of 1 items/);
+});
+test("a projected review list missing items stops check", async () => {
+  const {call, tools} = sandbox();
+  await call("claim", {notice});
+  const list = tools.lfx_one_github_pulls_list_reviews;
+  tools.lfx_one_github_pulls_list_reviews = async args => ({_meta:{projected:true, totalItems:3}, items:await list(args)});
+  await assert.rejects(call("check"), /pulls_list_reviews returned a projected list with 0 of 3 items/);
+});
