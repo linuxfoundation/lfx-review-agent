@@ -163,14 +163,17 @@ run "check_operations ignores a DENY for another agent" ok "" 'check_operations'
 policies '{"decision": "DENY", "agents": [{"full_name": "linux-foundation~other"}], "hidden_agent_count": 1, "operations": ["*"]}'
 run "check_operations counts a DENY with hidden agents as matching" fail "Denied in" 'check_operations'
 
-# The policy list rejects API keys: skip with a warning in CI, fail otherwise.
+# The policy list rejects API keys: skip with a warning in GitHub Actions,
+# fail otherwise. Each case sets GITHUB_ACTIONS, which CI itself sets.
 policies
 run "check_operations warns and skips when the policy list rejects the API key" ok "::warning::Guild does not accept an API key" \
-  'GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
+  'GITHUB_ACTIONS=true GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
+run "check_operations fails on an API key rejection outside GitHub Actions" fail "Could not list the policies" \
+  'unset GITHUB_ACTIONS; GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
 run "check_operations fails on an API key rejection without an API key" fail "Could not list the policies" \
-  'unset GUILD_API_KEY; STUB_FAIL_POLICIES=api-key check_operations'
+  'unset GUILD_API_KEY; GITHUB_ACTIONS=true STUB_FAIL_POLICIES=api-key check_operations'
 run "check_operations fails on another policy list error" fail "Could not list the policies" \
-  'GUILD_API_KEY=x STUB_FAIL_POLICIES=other check_operations'
+  'GITHUB_ACTIONS=true GUILD_API_KEY=x STUB_FAIL_POLICIES=other check_operations'
 
 # require_clean_tree
 git init -q "$work/repo"

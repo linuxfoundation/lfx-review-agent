@@ -126,9 +126,11 @@ state() {
 #
 # Guild's policy list (GET /credentials/{id}/policies) accepts only a signed-in
 # session, not an API key: it answers an API key with 401 even when the
-# credential list just accepted the same key. In CI the policy check is then
-# skipped with a warning, and a maintainer runs the dry run locally instead
-# (README, Releasing). Any other failure still stops the release.
+# credential list just accepted the same key. In GitHub Actions the policy
+# check is then skipped with a warning, and a maintainer runs the dry run
+# locally instead (README, Releasing). A local run fails instead, since an
+# exported GUILD_API_KEY would otherwise skip the one run that checks the
+# grants. Any other failure still stops the release.
 check_operations() {
   local credentials credential policies errors missing=() agent file used result gap denied
   credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
@@ -139,7 +141,7 @@ check_operations() {
   errors=$(mktemp)
   if ! policies=$(list_all guild credentials policy list "$credential" 2> "$errors"); then
     cat "$errors" >&2
-    if [[ ${GUILD_API_KEY:-} ]] && grep -q 'GUILD_API_KEY was rejected' "$errors"; then
+    if [[ ${GITHUB_ACTIONS:-} == true && ${GUILD_API_KEY:-} ]] && grep -q 'GUILD_API_KEY was rejected' "$errors"; then
       rm -f -- "$errors"
       echo "::warning::Guild does not accept an API key for credential policies, so the grants were not checked. Run scripts/release.sh publish --dry-run while signed in to Guild before releasing a change to the GitHub operations an agent calls."
       return 0
