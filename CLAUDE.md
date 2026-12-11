@@ -25,6 +25,7 @@ webhook trigger runs before it calls the reviewer.
 | `scripts/release.sh` | Checks versions and publishes the three agents; the Release workflow runs it. |
 | `scripts/test-release.sh` | Offline `release.sh` test with a stub `guild`; run with `bash` after changing `release.sh`. |
 | `.github/workflows/release.yml` | Release workflow: publishes the agents when a maintainer publishes a GitHub release. |
+| `.github/workflows/release-test.yml` | Runs `scripts/test-release.sh` on every PR and push to `main`. |
 | `.markdownlint.json` | Lint config (80 columns; tables and code blocks exempt). |
 
 `guild.json`, `.guild/cache/` and `.npmrc` are local Guild files, excluded

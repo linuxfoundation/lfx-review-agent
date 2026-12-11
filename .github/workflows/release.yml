@@ -16,6 +16,12 @@ name: Release
 permissions:
   contents: read
 
+# GitHub runs "shell: bash" as bash -eo pipefail; without it a step runs as
+# bash -e, and a failed command early in a pipeline goes unnoticed.
+defaults:
+  run:
+    shell: bash
+
 # One release at a time. queue: max keeps every queued release waiting in
 # order; the default (single) would cancel a pending release when another
 # arrives, so a valid release could be dropped behind one that fails.
@@ -45,6 +51,8 @@ jobs:
             echo "::error::Release a tag on main; this commit is not on origin/main."
             exit 1
           fi
+      - name: Test the release script
+        run: bash scripts/test-release.sh
       - name: Check versions
         run: scripts/release.sh check
       # GitHub creates a missing environment, with no protection, when a job
