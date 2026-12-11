@@ -6,10 +6,12 @@ name: Release
 
 # Publishes the Guild agents when a maintainer publishes a GitHub release.
 # Each agent whose version is already published is skipped, so a failed run
-# can be re-run. See "Releasing" in README.md.
+# can be re-run. "released" fires when a release is published, or when a
+# pre-release becomes a release; a pre-release alone does not publish. See
+# "Releasing" in README.md.
 "on":
   release:
-    types: [published]
+    types: [released]
 
 permissions:
   contents: read
@@ -24,7 +26,6 @@ concurrency:
 jobs:
   check:
     name: Check versions
-    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

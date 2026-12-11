@@ -109,8 +109,9 @@ workflow (`.github/workflows/release.yml`) then publishes the three agents
 in order: the operations agent, the Native reviewer, then the controller.
 The review workspace installs auto-update, so publishing is the deploy.
 
-1. The check job checks out the tag, stops unless the tag is on `main`, and
-   runs `scripts/release.sh check`: the `guild.yaml` operations pin equals
+1. The check job checks out the commit the tag named when the release was
+   published, stops unless that commit is on `main`, and runs
+   `scripts/release.sh check`: the `guild.yaml` operations pin equals
    `ops_version`, the controller's `calls` reference equals the `PROMPT.md`
    version, and the controller lockfile has its own version and the zod
    that Guild's runtime requires.
@@ -123,19 +124,22 @@ The review workspace installs auto-update, so publishing is the deploy.
      credential policy allows for it in the review workspace. Add the
      policy first (see [Credential policy](#credential-policy)).
    - It runs the controller tests, publishes each new version, and waits
-     until every reviewer and controller trigger runs the new version.
+     until every reviewer and controller trigger runs the new version. A
+     re-run with nothing new skips the tests and publishing but still
+     waits for the triggers.
 
 The workflow authenticates with an account API key owned by the
 `linux-foundation` org, stored as the `GUILD_API_KEY` secret of the
 `guild-production` environment. It needs `agents:write` and
 `workspaces:read`, plus read access to the credential policies and to
 Guild's npm registry. The environment requires a maintainer's approval and
-allows only release tags. Pre-releases do not publish.
+allows only release tags. A pre-release does not publish until it is
+changed to a release.
 
 A maintainer can run the same steps locally after `guild auth login`:
 
 ```bash
-scripts/release.sh publish --dry-run   # read-only: what would be published
+scripts/release.sh publish --dry-run   # Guild reads only, no tests
 scripts/release.sh publish
 ```
 

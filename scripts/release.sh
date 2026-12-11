@@ -13,8 +13,8 @@
 #                                         version is not published yet.
 #
 # publish needs a Guild login: GUILD_API_KEY (an org API key) in CI, or
-# `guild auth login` locally. --dry-run makes only read calls and prints what
-# it would publish.
+# `guild auth login` locally. --dry-run makes only read calls to Guild, runs
+# no install or tests, and prints what it would publish.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -67,6 +67,8 @@ state() {
   local agent=$1 version=$2 versions
   versions=$(guild agent versions "$owner~$agent" --limit 100 --mode json --non-interactive) ||
     fail "Could not list the versions of $owner~$agent."
+  [[ $(jq -r .pagination.has_more <<< "$versions") == false ]] ||
+    fail "More than 100 versions of $owner~$agent; raise the limit in scripts/release.sh."
   jq -r --arg v "$version" '
     [.items[] | select(.status == "PUBLISHED") | .version_number] as $published
     | if ($published | index($v)) then "published"
@@ -85,8 +87,10 @@ check_operations() {
   credential=$(jq -r --arg i "$integration" '[(.items // .)[] | select(.integration.full_name == $i) | .id]
     | if length == 1 then .[0] else empty end' <<< "$credentials")
   [[ $credential ]] || fail "Expected one $integration credential."
-  policies=$(guild credentials policy list "$credential" --mode json --non-interactive) ||
+  policies=$(guild credentials policy list "$credential" --limit 100 --mode json --non-interactive) ||
     fail "Could not list the policies of credential $credential."
+  [[ $(jq -r .pagination.has_more <<< "$policies") == false ]] ||
+    fail "More than 100 policies on credential $credential; raise the limit in scripts/release.sh."
   for pair in lfx-review-agent:guild.yaml lfx-review-operations:controller/review-operations.ts \
       lfx-review-controller:controller/agent.ts; do
     agent=${pair%%:*} file=${pair#*:}
@@ -180,14 +184,13 @@ publish() {
   check_operations
   if ((${#steps[@]} == 0)); then
     echo "Nothing to publish."
+  elif [[ $dry_run == true ]]; then
+    echo "Dry run: would publish ${steps[*]}."
   else
     npm_login
     run_tests
   fi
-  if [[ $dry_run == true ]]; then
-    if ((${#steps[@]})); then echo "Dry run: would publish ${steps[*]}."; fi
-    return
-  fi
+  [[ $dry_run == false ]] || return 0
   for step in ${steps[@]+"${steps[@]}"}; do
     "publish_$step"
   done
