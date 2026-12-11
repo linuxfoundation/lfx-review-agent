@@ -127,7 +127,9 @@ from before the workflow was added starts nothing.
    - It stops when an agent's code calls a GitHub operation that no
      credential policy allows for it in the review workspace, or that a
      DENY policy blocks (DENY wins over ALLOW). Fix the policy first (see
-     [Credential policy](#credential-policy)).
+     [Credential policy](#credential-policy)). Guild does not yet accept an
+     API key for reading credential policies, so in this job the check is
+     skipped with a warning; the local dry run below still makes it.
    - It runs the controller tests, publishes each new version, and waits
      until every reviewer and controller trigger runs the new version. It
      fails if it finds no trigger for an agent. A re-run with nothing new
@@ -181,6 +183,12 @@ A maintainer can run the same steps locally after `guild auth login`:
 scripts/release.sh publish --dry-run   # Guild reads only, no tests
 scripts/release.sh publish             # needs a clean working tree
 ```
+
+Before releasing a change to the GitHub operations an agent calls, run the
+dry run while signed in to Guild. It is the only run that checks the
+credential policies until Guild accepts API keys for them. Unset
+`GUILD_API_KEY` first: the Guild CLI uses an exported key instead of the
+session, and the policy check then stops.
 
 The manual commands are in [Publishing](controller/README.md#publishing).
 
