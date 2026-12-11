@@ -16,10 +16,13 @@ name: Release
 permissions:
   contents: read
 
-# One release at a time; a queued release waits for the running one.
+# One release at a time. queue: max keeps every queued release waiting in
+# order; the default (single) would cancel a pending release when another
+# arrives, so a valid release could be dropped behind one that fails.
 concurrency:
   group: guild-release
   cancel-in-progress: false
+  queue: max
 
 # Both jobs check out github.sha, the commit the tag named when the release
 # was published, so moving the tag during the approval wait changes nothing.
@@ -59,9 +62,10 @@ jobs:
             echo "::error::$rules"
             exit 1
           fi
-          # Every deployment rule must name tags, and at least one must exist.
-          gh api "$env_api/deployment-branch-policies" --jq '.branch_policies' |
-            jq -e 'length > 0 and all(.type == "tag")' > /dev/null || { echo "::error::$rules"; exit 1; }
+          # Every deployment rule, on every page, must name tags, and at least
+          # one must exist.
+          gh api --paginate "$env_api/deployment-branch-policies?per_page=100" --jq '.branch_policies[]' |
+            jq -s -e 'length > 0 and all(.type == "tag")' > /dev/null || { echo "::error::$rules"; exit 1; }
 
   publish:
     name: Publish to Guild

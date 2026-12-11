@@ -108,6 +108,8 @@ A maintainer publishes a GitHub release with a tag on `main`. The Release
 workflow (`.github/workflows/release.yml`) then publishes the three agents
 in order: the operations agent, the Native reviewer, then the controller.
 The review workspace installs auto-update, so publishing is the deploy.
+GitHub runs the workflow file from the tagged commit, so a tag on a commit
+from before the workflow was added starts nothing.
 
 1. The check job checks out the commit the tag named when the release was
    published, stops unless that commit is on `main`, and runs
@@ -123,12 +125,13 @@ The review workspace installs auto-update, so publishing is the deploy.
      Guild has a newer published version, so an old tag never rolls an
      agent back. A failed run can be re-run.
    - It stops when an agent's code calls a GitHub operation that no
-     credential policy allows for it in the review workspace. Add the
-     policy first (see [Credential policy](#credential-policy)).
+     credential policy allows for it in the review workspace, or that a
+     DENY policy blocks (DENY wins over ALLOW). Fix the policy first (see
+     [Credential policy](#credential-policy)).
    - It runs the controller tests, publishes each new version, and waits
-     until every reviewer and controller trigger runs the new version. A
-     re-run with nothing new skips the tests and publishing but still
-     waits for the triggers.
+     until every reviewer and controller trigger runs the new version. It
+     fails if it finds no trigger for an agent. A re-run with nothing new
+     skips the tests and publishing but still waits for the triggers.
 
 The workflow authenticates with an account API key owned by the
 `linux-foundation` org. It needs `agents:write` and `workspaces:read`,
@@ -160,7 +163,7 @@ A maintainer can run the same steps locally after `guild auth login`:
 
 ```bash
 scripts/release.sh publish --dry-run   # Guild reads only, no tests
-scripts/release.sh publish
+scripts/release.sh publish             # needs a clean working tree
 ```
 
 The manual commands are in [Publishing](controller/README.md#publishing).

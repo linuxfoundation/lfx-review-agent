@@ -208,5 +208,6 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule. |
 | `scripts/test-sweep-trigger.py` | Offline test for `sweep-trigger.sh`. |
 | `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
+| `scripts/test-release.sh` | Offline test for `release.sh`. |
 | `specs/` | Design records for the sweep (001), context limits (002), the documentation check (003) and finding metadata (004). |
 | `.github/workflows/` | Agent version check, license header check, and the Release workflow that publishes the agents. |

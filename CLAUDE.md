@@ -23,6 +23,7 @@ webhook trigger runs before it calls the reviewer.
 | `controller/` | TypeScript pre-check and review operations agent; run `npm ci` and `npm test` in that directory. |
 | `scripts/test-sweep-trigger.py` | Offline sweep test; run with `python3`. |
 | `scripts/release.sh` | Checks versions and publishes the three agents; the Release workflow runs it. |
+| `scripts/test-release.sh` | Offline `release.sh` test with a stub `guild`; run with `bash` after changing `release.sh`. |
 | `.github/workflows/release.yml` | Release workflow: publishes the agents when a maintainer publishes a GitHub release. |
 | `.markdownlint.json` | Lint config (80 columns; tables and code blocks exempt). |
 

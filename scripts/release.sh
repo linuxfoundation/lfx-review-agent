@@ -15,8 +15,10 @@
 # publish needs a Guild login: GUILD_API_KEY (an org API key) in CI, or
 # `guild auth login` locally. --dry-run makes only read calls to Guild, runs
 # no install or tests, and prints what it would publish.
+#
+# scripts/test-release.sh sources this file to test its functions offline.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 owner=linux-foundation
 workspace=$owner~lfx-reviews
@@ -95,25 +97,31 @@ check() {
   echo "Operations agent $ops_version, reviewer $prompt_version, controller $controller_version."
 }
 
-# Prints "published", "new", or fails when Guild already has a newer
-# published version: publishing an older tag must not roll an agent back.
+# Prints "newer" when Guild has a published version above this one (checked
+# first, so re-running an old release stops even when its own version is
+# published), "published" when this version is, and "new" otherwise.
 state() {
   local agent=$1 version=$2 versions
   versions=$(list_all guild agent versions "$owner~$agent") ||
     fail "Could not list the versions of $owner~$agent."
   jq -r --arg v "$version" '
     [.[] | select(.status == "PUBLISHED") | .version_number] as $published
-    | if ($published | index($v)) then "published"
-      elif ($published | map(split(".") | map(tonumber)) | max // [0]) > ($v | split(".") | map(tonumber))
+    | if ($published | map(split(".") | map(tonumber)) | max // [0]) > ($v | split(".") | map(tonumber))
         then "newer"
+      elif ($published | index($v)) then "published"
       else "new" end' <<< "$versions"
 }
 
 # Each operation an agent's code calls must be allowed for it in the review
 # workspace. A grant is a manual step (README "Agent grants"), so stop before
 # publishing code that would call an operation the credential refuses.
+#
+# A matching DENY policy wins over any ALLOW (docs.guild.ai/platform/
+# credential-policies). A DENY that omits agents, workspaces or operations
+# applies to all of them, operations match as globs, and a policy that hides
+# some of its agents or workspaces from this key counts as matching.
 check_operations() {
-  local credentials credential policies missing=() agent file used allowed gap
+  local credentials credential policies missing=() agent file used allowed gap denied
   credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
     fail "Could not list the $owner credentials."
   credential=$(jq -r --arg i "$integration" '[.[] | select(.integration.full_name == $i) | .id]
@@ -129,12 +137,22 @@ check_operations() {
       | select(.decision == "ALLOW" and any(.agents[]; .full_name == $a) and any(.workspaces[]; .name == $w))
       | .operations[]' <<< "$policies" | sort -u)
     gap=$(comm -23 <(echo "$used") <(echo "$allowed") | paste -sd, -)
-    [[ -z $gap ]] || missing+=("$agent: $gap")
+    [[ -z $gap ]] || missing+=("Not allowed in $workspace for $agent: $gap. Add a credential policy (controller/README.md), then run the release again.")
+    denied=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" --arg used "$used" '
+      def scoped(list; field; value; hidden):
+        (list // []) as $l | ($l | length) == 0 or any($l[]; .[field] == value) or (hidden // 0) > 0;
+      def glob: "^" + (gsub("(?<c>[.+^$(){}|\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")) + "$";
+      ($used | split("\n") | map(select(length > 0))) as $ops
+      | [.[] | select(.decision == "DENY"
+          and scoped(.agents; "full_name"; $a; .hidden_agent_count)
+          and scoped(.workspaces; "name"; $w; .hidden_workspace_count))
+        | (.operations // ["*"]) as $patterns
+        | $ops[] | select(. as $op | any($patterns[]; . as $p | $op | test($p | glob)))]
+      | unique | join(",")' <<< "$policies")
+    [[ -z $denied ]] || missing+=("Denied in $workspace for $agent: $denied. A DENY credential policy wins over any ALLOW; remove or narrow it, then run the release again.")
   done
   if ((${#missing[@]})); then
-    for gap in "${missing[@]}"; do
-      echo "::error::Not allowed in $workspace for $gap. Add a credential policy (controller/README.md), then run the release again." >&2
-    done
+    printf '::error::%s\n' "${missing[@]}" >&2
     exit 1
   fi
 }
@@ -145,6 +163,8 @@ npm_login() {
   [[ ${GUILD_API_KEY:-} && -z ${NPM_CONFIG_USERCONFIG:-} ]] || return 0
   NPM_CONFIG_USERCONFIG=$(mktemp)
   export NPM_CONFIG_USERCONFIG
+  # The file holds the API key; remove it however the script ends.
+  trap 'rm -f -- "$NPM_CONFIG_USERCONFIG"' EXIT
   printf '%s\n' "@guildai:registry=https://app.guild.ai/npm/" "@guildai-services:registry=https://app.guild.ai/npm/" \
     "//app.guild.ai/npm/:_authToken=$GUILD_API_KEY" > "$NPM_CONFIG_USERCONFIG"
 }
@@ -177,10 +197,13 @@ publish_controller() {
 # The workspace installs auto-update, so the triggers move to a published
 # version on their own. Wait until every trigger for the agent runs it.
 wait_for_triggers() {
-  local agent=$1 version=$2 triggers stale
+  local agent=$1 version=$2 triggers matched stale
   for _ in $(seq 30); do
     triggers=$(list_all guild trigger list --workspace "$workspace") ||
       fail "Could not list the triggers in $workspace."
+    # Zero matches would make the stale count 0 and pass without checking.
+    matched=$(jq -r --arg a "$agent" '[.[] | select(.workspace_agent.agent.name == $a)] | length' <<< "$triggers")
+    ((matched > 0)) || fail "No $agent triggers found in $workspace."
     stale=$(jq -r --arg a "$agent" --arg v "$version" '[.[]
       | select(.workspace_agent.agent.name == $a and .workspace_agent.agent_version.version_number != $v)] | length' <<< "$triggers")
     if [[ $stale == 0 ]]; then
@@ -193,9 +216,17 @@ wait_for_triggers() {
   fail "$stale $agent triggers still do not run $version. Check the workspace agent in Guild."
 }
 
+# guild agent save uploads the working tree, so an uncommitted edit would be
+# published under the checked-in version, and a later release would skip it.
+require_clean_tree() {
+  [[ -z $(git status --porcelain) ]] ||
+    fail "The working tree has uncommitted changes. Commit or stash them, or use --dry-run."
+}
+
 publish() {
   local dry_run=$1 agent version current steps=()
   check
+  [[ $dry_run == true ]] || require_clean_tree
   guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Set GUILD_API_KEY or run guild auth login."
   for entry in "lfx-review-operations $ops_version operations" "lfx-review-agent $prompt_version reviewer" \
       "lfx-review-controller $controller_version controller"; do
@@ -228,6 +259,7 @@ publish() {
   wait_for_triggers lfx-review-controller "$controller_version"
 }
 
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 case "${1:-}" in
   check) check ;;
   publish)
