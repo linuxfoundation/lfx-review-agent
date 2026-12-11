@@ -16,6 +16,11 @@ the same read. See [Projected list results](OPERATIONS.md#projected-list-results
 
 ## Publishing
 
+A GitHub release publishes all three agents through the Release workflow
+(see [Releasing](../README.md#releasing)). The steps below are what it
+automates, for a first install or when the workflow cannot run. Run them
+from a clean checkout of `main`.
+
 Publish the operations agent first. It handles the start notice, final PR
 checks, review submission and recap update. Stage it with the controller's
 pinned dependencies and register it as a private TypeScript agent.

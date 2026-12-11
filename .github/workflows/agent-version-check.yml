@@ -47,15 +47,43 @@ jobs:
                   return 1
                 }
           }
+          package_changed=false
           for path in controller/package.json controller/package-lock.json; do
-            if ! "$ops_changed" && grep -Fxq "$path" <<< "$files"; then
+            if ! "$package_changed" && grep -Fxq "$path" <<< "$files"; then
               before=$(package_inputs "$REPO" "$BASE_SHA" "$path")
               after=$(package_inputs "$HEAD_REPO" "$HEAD_SHA" "$path")
               if [[ "$before" != "$after" ]]; then
-                ops_changed=true
+                package_changed=true
               fi
             fi
           done
+          if "$package_changed"; then
+            ops_changed=true
+          fi
+
+          # The release workflow skips a version Guild already published, so
+          # a controller change has to raise controller/package.json. The
+          # controller's build includes review-operations.ts, but the
+          # controller never imports it.
+          if "$package_changed" ||
+              grep -qxE 'controller/(agent\.ts|metadata\.ts|preflight\.ts|tsconfig\.json)' <<< "$files"; then
+            controller_version() {
+              gh api "repos/$1/contents/controller/package.json?ref=$2" \
+                -H "Accept: application/vnd.github.raw" | jq -er .version
+            }
+            base_controller=$(controller_version "$REPO" "$BASE_SHA") || {
+              echo "::error::Could not read controller/package.json at $BASE_SHA in $REPO."
+              exit 1
+            }
+            head_controller=$(controller_version "$HEAD_REPO" "$HEAD_SHA") || {
+              echo "::error::Could not read controller/package.json at $HEAD_SHA in $HEAD_REPO."
+              exit 1
+            }
+            if ! printf '%s\n%s\n' "$base_controller" "$head_controller" | sort -V -C -u; then
+              echo "::error file=controller/package.json::Bump the controller version above $base_controller for changes to the controller."
+              exit 1
+            fi
+          fi
           if "$ops_changed" || grep -qx 'guild.yaml' <<< "$files"; then
             ops_pin() {
               local manifest

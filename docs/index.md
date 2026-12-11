@@ -183,8 +183,10 @@ pushes. The engineering-metrics collector reads them; see
   Native reviewer version; the controller's own version is in
   `controller/package.json`.
 - Publish the integration, then the operations agent, the Native reviewer
-  and finally the controller. Before pinning a new integration version,
-  check that `operation list` shows every operation (see `CLAUDE.md`).
+  and finally the controller. A GitHub release publishes the three agents
+  in that order (README "Releasing"); the integration stays a manual step.
+  Before pinning a new integration version, check that `operation list`
+  shows every operation (see `CLAUDE.md`).
 - Guild does not enforce `enum` values in a request. The enums in the
   OpenAPI spec document intent; the prompt has to send the right values.
 
@@ -205,5 +207,6 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/re-review-trigger.sh` | Adds the re-review comment filter to existing triggers. |
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule. |
 | `scripts/test-sweep-trigger.py` | Offline test for `sweep-trigger.sh`. |
+| `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
 | `specs/` | Design records for the sweep (001), context limits (002), the documentation check (003) and finding metadata (004). |
-| `.github/workflows/` | Agent version check and license header check. |
+| `.github/workflows/` | Agent version check, license header check, and the Release workflow that publishes the agents. |

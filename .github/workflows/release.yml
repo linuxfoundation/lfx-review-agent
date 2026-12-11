@@ -1,0 +1,64 @@
+---
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+
+name: Release
+
+# Publishes the Guild agents when a maintainer publishes a GitHub release.
+# Each agent whose version is already published is skipped, so a failed run
+# can be re-run. See "Releasing" in README.md.
+"on":
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+# One release at a time; a queued release waits for the running one.
+concurrency:
+  group: guild-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check versions
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release a tag on main; this commit is not on origin/main."
+            exit 1
+          fi
+      - name: Check versions
+        run: scripts/release.sh check
+
+  publish:
+    name: Publish to Guild
+    needs: check
+    runs-on: ubuntu-latest
+    # Holds GUILD_API_KEY and requires a maintainer's approval.
+    environment: guild-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the Guild CLI
+        run: npm install --global @guildai/cli@0.33.0
+      - name: Publish
+        env:
+          GUILD_API_KEY: ${{ secrets.GUILD_API_KEY }}
+          GUILD_AUTO_UPDATE_DISABLE: "1"
+          GUILD_TELEMETRY_DISABLE: "1"
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: scripts/release.sh publish

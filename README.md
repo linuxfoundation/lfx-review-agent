@@ -94,16 +94,52 @@ git remote add github git@github.com:linuxfoundation/lfx-review-agent.git
 
 Changes go through a pull request on GitHub. Each PR that changes
 `PROMPT.md` or `guild.yaml` bumps the version in the "Agent version" section
-of `PROMPT.md`, which the start comment shows; the Agent Version Check
-workflow fails the PR otherwise. After merging such a PR, pull `main` and
-publish with that version:
-
-```bash
-guild agent save --publish --version-number <version> -m "<summary> (PR #<n>)"
-```
+of `PROMPT.md`, which the start comment shows. A PR that changes the staged
+operations agent bumps its version, and a PR that changes the controller
+bumps `controller/package.json`. The Agent Version Check workflow fails the
+PR otherwise.
 
 `guild.json` (the Guild agent ID) stays untracked, as Guild's
 `.git/info/exclude` sets up; the agent is `linux-foundation~lfx-review-agent`.
+
+## Releasing
+
+A maintainer publishes a GitHub release with a tag on `main`. The Release
+workflow (`.github/workflows/release.yml`) then publishes the three agents
+in order: the operations agent, the Native reviewer, then the controller.
+The review workspace installs auto-update, so publishing is the deploy.
+
+1. The check job checks out the tag, stops unless the tag is on `main`, and
+   runs `scripts/release.sh check`: the `guild.yaml` operations pin equals
+   `ops_version`, the controller's `calls` reference equals the `PROMPT.md`
+   version, and the controller lockfile has its own version and the zod
+   that Guild's runtime requires.
+2. The publish job runs in the `guild-production` environment, after a
+   maintainer approves it, and runs `scripts/release.sh publish`:
+   - It skips each agent whose version is already published, and stops if
+     Guild has a newer published version, so an old tag never rolls an
+     agent back. A failed run can be re-run.
+   - It stops when an agent's code calls a GitHub operation that no
+     credential policy allows for it in the review workspace. Add the
+     policy first (see [Credential policy](#credential-policy)).
+   - It runs the controller tests, publishes each new version, and waits
+     until every reviewer and controller trigger runs the new version.
+
+The workflow authenticates with an account API key owned by the
+`linux-foundation` org, stored as the `GUILD_API_KEY` secret of the
+`guild-production` environment. It needs `agents:write` and
+`workspaces:read`, plus read access to the credential policies and to
+Guild's npm registry. The environment requires a maintainer's approval and
+allows only release tags. Pre-releases do not publish.
+
+A maintainer can run the same steps locally after `guild auth login`:
+
+```bash
+scripts/release.sh publish --dry-run   # read-only: what would be published
+scripts/release.sh publish
+```
+
+The manual commands are in [Publishing](controller/README.md#publishing).
 
 ## Time source
 

@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Copyright The Linux Foundation and each contributor to LFX.
+# SPDX-License-Identifier: MIT
+#
+# Publishes the three Guild agents from a clean checkout, in order: the
+# operations agent, the Native reviewer, then the controller. The Release
+# workflow runs it when a maintainer publishes a GitHub release; see
+# "Releasing" in README.md.
+#
+#   scripts/release.sh check              Check that the versions agree. No Guild access.
+#   scripts/release.sh publish [--dry-run]
+#                                         Check, test, and publish each agent whose
+#                                         version is not published yet.
+#
+# publish needs a Guild login: GUILD_API_KEY (an org API key) in CI, or
+# `guild auth login` locally. --dry-run makes only read calls and prints what
+# it would publish.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+owner=linux-foundation
+workspace=$owner~lfx-reviews
+integration=$owner~lfx-one-github
+# Guild's TypeScript runtime supplies zod, and its build rejects a lockfile
+# with another version (CLAUDE.md, "Editing controller/").
+runtime_zod=4.3.6
+message="Release ${RELEASE_TAG:-$(git describe --tags --always)}"
+
+fail() { echo "::error::$*" >&2; exit 1; }
+
+# shellcheck disable=SC2016 # the backticks are literal
+prompt_version=$(sed -nE '/review agent version \*\*`[0-9]+\.[0-9]+\.[0-9]+`\*\*/{
+  s/.*\*\*`([0-9]+\.[0-9]+\.[0-9]+)`\*\*.*/\1/p
+  q
+}' PROMPT.md)
+ops_pin=$(ruby -ryaml -e '
+  pins = Array(YAML.safe_load(File.read("guild.yaml"))["sub_agents"]).select { |a| a["name"] == "linux-foundation~lfx-review-operations" }
+  abort "Expected one operations agent pin in guild.yaml" unless pins.size == 1
+  puts pins.first["version"]')
+ops_version=$(sed -nE 's/^ops_version=([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' controller/stage-operations.sh)
+calls=$(sed -nE 's/.*"@guildai\/linux-foundation~lfx-review-agent@([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' controller/agent.ts)
+controller_version=$(jq -r .version controller/package.json)
+lock_versions=$(jq -r '[.version, .packages[""].version] | unique | join(" ")' controller/package-lock.json)
+lock_zod=$(jq -r '.packages["node_modules/zod"].version' controller/package-lock.json)
+
+check() {
+  local problems=()
+  [[ $prompt_version ]] || problems+=("No version in the \"Agent version\" section of PROMPT.md.")
+  [[ $ops_pin == "$ops_version" ]] ||
+    problems+=("guild.yaml pins the operations agent at $ops_pin, but controller/stage-operations.sh stages $ops_version.")
+  [[ $calls == "$prompt_version" ]] ||
+    problems+=("controller/agent.ts calls reviewer ${calls:-(none)}, but PROMPT.md is $prompt_version.")
+  [[ $lock_versions == "$controller_version" ]] ||
+    problems+=("controller/package-lock.json has version $lock_versions, but package.json has $controller_version.")
+  [[ $lock_zod == "$runtime_zod" ]] ||
+    problems+=("controller/package-lock.json locks zod $lock_zod; Guild's runtime requires $runtime_zod.")
+  if ((${#problems[@]})); then
+    printf '::error::%s\n' "${problems[@]}" >&2
+    exit 1
+  fi
+  echo "Operations agent $ops_version, reviewer $prompt_version, controller $controller_version."
+}
+
+# Prints "published", "new", or fails when Guild already has a newer
+# published version: publishing an older tag must not roll an agent back.
+state() {
+  local agent=$1 version=$2 versions
+  versions=$(guild agent versions "$owner~$agent" --limit 100 --mode json --non-interactive) ||
+    fail "Could not list the versions of $owner~$agent."
+  jq -r --arg v "$version" '
+    [.items[] | select(.status == "PUBLISHED") | .version_number] as $published
+    | if ($published | index($v)) then "published"
+      elif ($published | map(split(".") | map(tonumber)) | max // [0]) > ($v | split(".") | map(tonumber))
+        then "newer"
+      else "new" end' <<< "$versions"
+}
+
+# Each operation an agent's code calls must be allowed for it in the review
+# workspace. A grant is a manual step (README "Agent grants"), so stop before
+# publishing code that would call an operation the credential refuses.
+check_operations() {
+  local credentials credential policies missing=() agent file used allowed gap
+  credentials=$(guild credentials list --owner "$owner" --search lfx-one-github --mode json --non-interactive) ||
+    fail "Could not list the $owner credentials."
+  credential=$(jq -r --arg i "$integration" '[(.items // .)[] | select(.integration.full_name == $i) | .id]
+    | if length == 1 then .[0] else empty end' <<< "$credentials")
+  [[ $credential ]] || fail "Expected one $integration credential."
+  policies=$(guild credentials policy list "$credential" --mode json --non-interactive) ||
+    fail "Could not list the policies of credential $credential."
+  for pair in lfx-review-agent:guild.yaml lfx-review-operations:controller/review-operations.ts \
+      lfx-review-controller:controller/agent.ts; do
+    agent=${pair%%:*} file=${pair#*:}
+    used=$(grep -oE 'lfx_one_github_[a-z_]+' "$file" | sed 's/^lfx_one_github_//' | sort -u)
+    allowed=$(jq -r --arg a "$owner~$agent" --arg w "${workspace#*~}" '(.items // .)[]
+      | select(.decision == "ALLOW" and any(.agents[]; .full_name == $a) and any(.workspaces[]; .name == $w))
+      | .operations[]' <<< "$policies" | sort -u)
+    gap=$(comm -23 <(echo "$used") <(echo "$allowed") | paste -sd, -)
+    [[ -z $gap ]] || missing+=("$agent: $gap")
+  done
+  if ((${#missing[@]})); then
+    for gap in "${missing[@]}"; do
+      echo "::error::Not allowed in $workspace for $gap. Add a credential policy (controller/README.md), then run the release again." >&2
+    done
+    exit 1
+  fi
+}
+
+# In CI the API key also reads Guild's npm registry. Locally, npm uses the
+# maintainer's own registry login.
+npm_login() {
+  [[ ${GUILD_API_KEY:-} && -z ${NPM_CONFIG_USERCONFIG:-} ]] || return 0
+  NPM_CONFIG_USERCONFIG=$(mktemp)
+  export NPM_CONFIG_USERCONFIG
+  printf '%s\n' "@guildai:registry=https://app.guild.ai/npm/" "@guildai-services:registry=https://app.guild.ai/npm/" \
+    "//app.guild.ai/npm/:_authToken=$GUILD_API_KEY" > "$NPM_CONFIG_USERCONFIG"
+}
+
+run_tests() {
+  (cd controller && npm ci && npm test)
+}
+
+publish_operations() {
+  local stage
+  stage=$(bash controller/stage-operations.sh)
+  (cd "$stage" && npm ci && npm run build)
+  guild agent save "$owner~lfx-review-operations" --path "$stage" --no-bump --force --publish \
+    --version-number "$ops_version" -m "$message" --non-interactive
+  rm -rf -- "$stage"
+}
+
+publish_reviewer() {
+  # The whole repository is the Native agent's source. Guild skips
+  # node_modules, dist, .npmrc and ignored files.
+  guild agent save "$owner~lfx-review-agent" --path . --no-bump --force --publish \
+    --version-number "$prompt_version" -m "$message" --non-interactive
+}
+
+publish_controller() {
+  guild agent save "$owner~lfx-review-controller" --path controller --no-bump --force --publish \
+    --version-number "$controller_version" -m "$message" --non-interactive
+}
+
+# The workspace installs auto-update, so the triggers move to a published
+# version on their own. Wait until every trigger for the agent runs it.
+wait_for_triggers() {
+  local agent=$1 version=$2 triggers stale
+  for _ in $(seq 30); do
+    triggers=$(guild trigger list --workspace "$workspace" --limit 500 --mode json --non-interactive) ||
+      fail "Could not list the triggers in $workspace."
+    [[ $(jq -r .pagination.has_more <<< "$triggers") == false ]] ||
+      fail "More than 500 triggers in $workspace; raise the limit in scripts/release.sh."
+    stale=$(jq -r --arg a "$agent" --arg v "$version" '[.items[]
+      | select(.workspace_agent.agent.name == $a and .workspace_agent.agent_version.version_number != $v)] | length' <<< "$triggers")
+    if [[ $stale == 0 ]]; then
+      echo "Every $agent trigger runs $version."
+      return
+    fi
+    echo "$stale $agent triggers are not on $version yet."
+    sleep 10
+  done
+  fail "$stale $agent triggers still do not run $version. Check the workspace agent in Guild."
+}
+
+publish() {
+  local dry_run=$1 agent version current steps=()
+  check
+  guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Set GUILD_API_KEY or run guild auth login."
+  for entry in "lfx-review-operations $ops_version operations" "lfx-review-agent $prompt_version reviewer" \
+      "lfx-review-controller $controller_version controller"; do
+    read -r agent version step <<< "$entry"
+    current=$(state "$agent" "$version")
+    case $current in
+      published) echo "$owner~$agent $version is already published; skipping it." ;;
+      newer) fail "$owner~$agent has a published version newer than $version. Release a tag from current main." ;;
+      new) echo "$owner~$agent $version will be published."; steps+=("$step") ;;
+    esac
+  done
+  # Run even when nothing is new, so a release of an already published tag
+  # still tests every read the API key needs.
+  check_operations
+  if ((${#steps[@]} == 0)); then
+    echo "Nothing to publish."
+    return
+  fi
+  npm_login
+  run_tests
+  if [[ $dry_run == true ]]; then
+    echo "Dry run: would publish ${steps[*]}."
+    return
+  fi
+  for step in "${steps[@]}"; do
+    "publish_$step"
+  done
+  wait_for_triggers lfx-review-agent "$prompt_version"
+  wait_for_triggers lfx-review-controller "$controller_version"
+}
+
+case "${1:-}" in
+  check) check ;;
+  publish)
+    case "${2:-}" in
+      "") publish false ;;
+      --dry-run) publish true ;;
+      *) fail "Unknown option $2" ;;
+    esac
+    ;;
+  *) echo "Usage: scripts/release.sh check | publish [--dry-run]" >&2; exit 2 ;;
+esac
