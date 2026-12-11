@@ -29,20 +29,37 @@ message="Release ${RELEASE_TAG:-$(git describe --tags --always)}"
 fail() { echo "::error::$*" >&2; exit 1; }
 
 # Runs a Guild list command page by page and prints every item as one JSON
-# array, so no list is cut off at the first page.
+# array, so no list is cut off at the first page. A list that changes while
+# it is read (a trigger created or deleted) can repeat or skip a row, so the
+# read is retried until its unique ids match the total Guild reports.
 list_all() {
-  local offset=0 page items='[]'
-  while :; do
-    page=$("$@" --limit 100 --offset "$offset" --mode json --non-interactive) || return 1
-    # On stdin, not as an argument: a long list passes Linux's 128 KB limit.
-    items=$(printf '%s\n%s\n' "$items" "$page" | jq -cs '.[0] + .[1].items') || return 1
-    case $(jq -r .pagination.has_more <<< "$page") in
-      false) break ;;
-      true) offset=$((offset + 100)) ;;
-      *) echo "::error::No pagination in the output of: $*" >&2; return 1 ;;
-    esac
+  local attempt offset page items count total
+  for attempt in 1 2 3; do
+    offset=0 items='[]'
+    while :; do
+      page=$("$@" --limit 500 --offset "$offset" --mode json --non-interactive) || return 1
+      count=$(jq -er '.items | arrays | length' <<< "$page") || {
+        echo "::error::No items array in the output of: $*" >&2
+        return 1
+      }
+      # On stdin, not as an argument: a long list passes Linux's 128 KB limit.
+      items=$(printf '%s\n%s\n' "$items" "$page" | jq -cs '.[0] + .[1].items') || return 1
+      case $(jq -r .pagination.has_more <<< "$page") in
+        false) break ;;
+        true) ((count > 0)) || { echo "::error::Empty page with more to read from: $*" >&2; return 1; } ;;
+        *) echo "::error::No pagination in the output of: $*" >&2; return 1 ;;
+      esac
+      offset=$((offset + count))
+    done
+    total=$(jq -r .pagination.total_count <<< "$page")
+    if [[ $(jq 'unique_by(.id) | length' <<< "$items") == "$total" ]]; then
+      jq -c 'unique_by(.id)' <<< "$items"
+      return
+    fi
+    echo "The list changed while it was read (attempt $attempt): $*" >&2
   done
-  echo "$items"
+  echo "::error::The list kept changing while it was read: $*" >&2
+  return 1
 }
 
 # shellcheck disable=SC2016 # the backticks are literal
