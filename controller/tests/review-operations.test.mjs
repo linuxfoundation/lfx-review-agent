@@ -261,8 +261,9 @@ for (const action of ["submit", "correct"]) {
       const explanation = env ? "A maintainer must approve this review-only repository." : "A human review is needed because the PR became too large.";
       if (action === "submit") {
         await assert.rejects(call("finish", {...run, recap:explanation}), /Missing submitted review/);
+        const cut = body.indexOf("\n");
         const withheld = {...review, event:"COMMENT", comments:[finding],
-          body:body.replace("\n", "\n<!-- lfx-review-agent:approval-withheld -->\n" + explanation + "\n")};
+          body:body.slice(0, cut) + "\n<!-- lfx-review-agent:approval-withheld -->\n" + explanation + body.slice(cut)};
         await call("submit", {...run, checked:check.checked, review:withheld});
         assert.equal(reviews.at(-1).body, withheld.body);
       }
@@ -358,7 +359,7 @@ test("claim rejects embedded workflow state before posting the start notice", as
 test("only a canonical session header can supersede a claimant or own its finish", async () => {
   const {call, comments} = sandbox();
   const header = notice.split("\n")[0];
-  const encoded = header.replace("<", "&lt;").replace(">", "&gt;");
+  const encoded = header.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   for (const text of ["Quoted below\n" + header, "~~~\nexample\n~~~\n" + encoded,
     "Quote: " + header, header + " (example)", header.replace(started, "yesterday")]) {
     comments.push({id:comments.length + 1, user, body:text});
