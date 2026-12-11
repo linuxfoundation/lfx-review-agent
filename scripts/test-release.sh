@@ -24,6 +24,16 @@ case "$1 $2" in
   "credentials policy") name=policies ;;
   *) echo "stub guild: unexpected $*" >&2; exit 1 ;;
 esac
+# STUB_FAIL_POLICIES makes the policy list fail: "api-key" with Guild's API key
+# rejection, anything else with another error.
+if [[ $name == policies && ${STUB_FAIL_POLICIES:-} ]]; then
+  if [[ $STUB_FAIL_POLICIES == api-key ]]; then
+    echo '{"success":false,"error":"GUILD_API_KEY was rejected (Not authenticated). The key may be invalid, or this command may not accept API keys yet."}' >&2
+  else
+    echo '{"success":false,"error":"Internal server error"}' >&2
+  fi
+  exit 1
+fi
 limit=20 offset=0
 while (($#)); do
   case $1 in --limit) limit=$2; shift ;; --offset) offset=$2; shift ;; esac
@@ -152,6 +162,15 @@ policies '{"decision": "DENY", "agents": [{"full_name": "linux-foundation~other"
 run "check_operations ignores a DENY for another agent" ok "" 'check_operations'
 policies '{"decision": "DENY", "agents": [{"full_name": "linux-foundation~other"}], "hidden_agent_count": 1, "operations": ["*"]}'
 run "check_operations counts a DENY with hidden agents as matching" fail "Denied in" 'check_operations'
+
+# The policy list rejects API keys: skip with a warning in CI, fail otherwise.
+policies
+run "check_operations warns and skips when the policy list rejects the API key" ok "::warning::Guild does not accept an API key" \
+  'GUILD_API_KEY=x STUB_FAIL_POLICIES=api-key check_operations'
+run "check_operations fails on an API key rejection without an API key" fail "Could not list the policies" \
+  'unset GUILD_API_KEY; STUB_FAIL_POLICIES=api-key check_operations'
+run "check_operations fails on another policy list error" fail "Could not list the policies" \
+  'GUILD_API_KEY=x STUB_FAIL_POLICIES=other check_operations'
 
 # require_clean_tree
 git init -q "$work/repo"
