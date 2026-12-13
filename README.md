@@ -56,6 +56,33 @@ never reviewed a PR opened and last marked ready more than 7 days ago,
 since a push then starts nothing). The agent reviews the PR only if it no
 longer changes an excluded area.
 
+## System overview
+
+```mermaid
+flowchart LR
+    pr["GitHub pull request<br/>opened, pushed, or marked ready<br/>+ re-review comment"]
+    app["Guild GitHub App"]
+    trigger["Guild webhook trigger"]
+    sweep["Guild time trigger<br/>hourly sweep"]
+    controller["lfx-review-controller<br/>preflight, eligibility & history"]
+    agent["lfx-review-agent<br/>Native model reviewer<br/>verdict + inline findings"]
+    github["GitHub API<br/>via lfx-one GitHub integration"]
+    operations["lfx-review-operations<br/>guarded review submission"]
+
+    pr -->|PR / comment webhook| app
+    app --> trigger
+    sweep -->|sweep input| controller
+    trigger -->|event payload| controller
+    controller -->|read PR, reviews & comments| github
+    github -->|PR data| controller
+    controller -->|prepared context or sweep / fallback input| agent
+    agent -->|read diff, commits, rules & checks| github
+    github -->|PR data| agent
+    agent -->|claim, check, submit & finish<br/>verdict, inline feedback & recap| operations
+    operations -->|submit formal verdict with inline comments,<br/>start notice, recap & labels| github
+    github -->|approval or requested changes,<br/>inline findings and summary feedback| pr
+```
+
 ## When it runs
 
 It runs from GitHub webhook events delivered by Guild: `pull_request`
