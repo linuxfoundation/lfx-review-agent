@@ -63,7 +63,7 @@ flowchart LR
     pr["GitHub pull request<br/>opened, pushed, or marked ready<br/>+ re-review comment"]
     app["Guild GitHub App"]
     trigger["Guild webhook trigger"]
-    sweep["Guild time trigger<br/>hourly sweep"]
+    sweep["Guild time trigger<br/>four sweeps an hour"]
     controller["lfx-review-controller<br/>preflight, eligibility & history"]
     agent["lfx-review-agent<br/>Native model reviewer<br/>verdict + inline findings"]
     github["GitHub API<br/>via lfx-one GitHub integration"]
@@ -80,7 +80,7 @@ flowchart LR
     github -->|PR data| agent
     agent -->|claim, check, submit & finish<br/>verdict, inline feedback & recap| operations
     operations -->|submit formal verdict with inline comments,<br/>start notice, recap & labels| github
-    github -->|approval or requested changes,<br/>inline findings and summary feedback| pr
+    github -->|approval, comment review or requested changes,<br/>inline findings and summary feedback| pr
 ```
 
 ## When it runs
