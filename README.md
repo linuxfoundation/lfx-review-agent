@@ -71,12 +71,12 @@ flowchart LR
 
     pr -->|PR / comment webhook| app
     app --> trigger
-    sweep -->|sweep input| controller
+    sweep -->|sweep input| agent
     trigger -->|event payload| controller
-    controller -->|read PR, reviews & comments| github
+    controller -->|read PR, reviews & comments<br/>pending labels, debounce notices & marker repair| github
     github -->|PR data| controller
-    controller -->|prepared context or sweep / fallback input| agent
-    agent -->|read diff, commits, rules & checks| github
+    controller -->|prepared context or fallback input| agent
+    agent -->|read diff, commits, rules & checks<br/>notices, reactions & labels| github
     github -->|PR data| agent
     agent -->|claim, check, submit & finish<br/>verdict, inline feedback & recap| operations
     operations -->|submit formal verdict with inline comments,<br/>start notice, recap & labels| github
