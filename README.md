@@ -204,6 +204,10 @@ The `production` environment requires a maintainer's approval and allows
 only release tags. A pre-release does not publish until it is changed to
 a release.
 
+The publish job runs on the Node version in `.nvmrc`. Use the same version
+for local builds (`nvm use`). Guild builds the agents on its own image
+(`node:25-alpine` as of December 2026), whatever `.nvmrc` says.
+
 A maintainer can run the same steps locally after `guild auth login`:
 
 ```bash

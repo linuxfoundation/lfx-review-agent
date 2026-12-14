@@ -26,6 +26,7 @@ webhook trigger runs before it calls the reviewer.
 | `scripts/test-release.sh` | Offline `release.sh` test with a stub `guild`; run with `bash` after changing `release.sh`. |
 | `.github/workflows/release.yml` | Release workflow: publishes the agents when a maintainer publishes a GitHub release. |
 | `.github/workflows/release-test.yml` | Runs `scripts/test-release.sh` and `scripts/release.sh check` on every PR and push to `main`. |
+| `.nvmrc` | Node version for local builds and the Release workflow. |
 | `.markdownlint.json` | Lint config (80 columns; tables and code blocks exempt). |
 
 `guild.json`, `.guild/cache/` and `.npmrc` are local Guild files, excluded
@@ -106,6 +107,10 @@ workflow fails a PR that changes them without a bump.
   fields that only some return paths set. `historyScope` returns `Scope`
   for this reason: an inferred union broke Guild's build of controller
   0.1.10 (`scope.reason` on a variant without it).
+- `.nvmrc` sets the Node version for local builds and the Release
+  workflow's publish job. Guild's build uses its own image
+  (`node:25-alpine` as of December 2026), so a Node change in `.nvmrc`
+  does not reach Guild.
 - Run `npm ci` and then `npm test` in `controller/` before every controller
   PR and publish. `npm ci` installs what `package-lock.json` pins; `git pull`
   leaves `node_modules` on the old versions. `npm test` builds with

@@ -90,9 +90,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # .nvmrc sets the Node version for local and release builds.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install the Guild CLI
         run: npm install --global @guildai/cli@0.33.0
       # The Guild API key lives in AWS Secrets Manager, read through GitHub
