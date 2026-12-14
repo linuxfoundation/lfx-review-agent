@@ -33,6 +33,13 @@ webhook trigger runs before it calls the reviewer.
 `guild.json`, `.guild/cache/` and `.npmrc` are local Guild files, excluded
 through `.git/info/exclude`. Never commit them.
 
+## Documentation
+
+The reviewer's documentation check reads the root README and the paths
+listed here (format in `docs/documentation-check.md`).
+
+- In-repo: `docs/`
+
 ## Remotes
 
 - `github` (`linuxfoundation/lfx-review-agent`): the source of truth.

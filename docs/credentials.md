@@ -7,8 +7,8 @@ one may call.
 
 Reviews and comments post as the `lfx-one` GitHub account (a regular user
 account, shown as "LFX One [bot]"). Guild's shared `guildai~github`
-integration connects as the Guild GitHub App instead, so this agent uses a
-custom integration, `linux-foundation~lfx-one-github`.
+integration connects as the Guild GitHub App instead, so the review agents
+use a custom integration, `linux-foundation~lfx-one-github`.
 
 - The integration wraps 23 GitHub REST operations: the 20 in `guild.yaml`,
   `pulls_create_review` for the operations agent, and two controller-only

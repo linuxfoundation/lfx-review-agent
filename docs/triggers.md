@@ -1,9 +1,10 @@
 # Triggers
 
-Every webhook trigger targets the review controller, which calls this
-agent. Only the sweep calls this agent directly. Since 2026-11-14
-every onboarded repository runs through the controller; the triggers that
-called this agent directly are deactivated, not deleted, and must stay off.
+Every webhook trigger targets the review controller, which calls the
+Native reviewer (`linux-foundation~lfx-review-agent`). Only the sweep calls
+the Native reviewer directly. Since 2026-11-14 every onboarded repository
+runs through the controller; the triggers that called the Native reviewer
+directly are deactivated, not deleted, and must stay off.
 To move a repository between the two, see
 [rollout and rollback](https://github.com/linuxfoundation/lfx-review-agent/blob/main/controller/README.md#pilot-replacement-and-rollback).
 
@@ -37,8 +38,8 @@ must be unique within the workspace.
 names, checks them all before creating anything, and skips any trigger
 that already exists for the controller, matched on repository, event,
 action and agent, so it is safe to run again. It also skips an event that
-still has an active trigger calling this agent directly, so no event gets
-two reviews. It needs `jq`. lf-dbt's triggers end in `controller pilot`
+still has an active trigger calling the Native reviewer directly, so no
+event gets two reviews. It needs `jq`. lf-dbt's triggers end in `controller pilot`
 instead; they predate the rollout.
 
 ```bash
