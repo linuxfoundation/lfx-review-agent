@@ -35,10 +35,16 @@ through `.git/info/exclude`. Never commit them.
 
 ## Documentation
 
-The reviewer's documentation check reads the root README and the paths
-listed here (format in `docs/documentation-check.md`).
+The reviewer's documentation check reads the root README and the files
+listed here in full (format in `docs/documentation-check.md`). It only
+lists a declared directory, so name each page; at most 10 paths are used.
+`docs/test-checklist.md` is left out to save read budget. Add a new
+`docs/` page here when it names flags, variables, triggers or operations.
 
-- In-repo: `docs/`
+- In-repo: `docs/index.md`, `docs/releasing.md`, `docs/onboarding.md`
+- In-repo: `docs/triggers.md`, `docs/credentials.md`
+- In-repo: `docs/documentation-check.md`, `docs/finding-metadata.md`
+- In-repo: `docs/time-source.md`
 
 ## Remotes
 

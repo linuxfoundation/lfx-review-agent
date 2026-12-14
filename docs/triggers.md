@@ -39,8 +39,8 @@ names, checks them all before creating anything, and skips any trigger
 that already exists for the controller, matched on repository, event,
 action and agent, so it is safe to run again. It also skips an event that
 still has an active trigger calling the Native reviewer directly, so no
-event gets two reviews. It needs `jq`. lf-dbt's triggers end in `controller pilot`
-instead; they predate the rollout.
+event gets two reviews. It needs `jq`. lf-dbt's triggers end in
+`controller pilot` instead; they predate the rollout.
 
 ```bash
 WS=<workspace-id> scripts/onboard-repo.sh lfx-v2-example-service lfx-v2-other-service
