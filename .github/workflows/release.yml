@@ -8,7 +8,7 @@ name: Release
 # Each agent whose version is already published is skipped, so a failed run
 # can be re-run. "released" fires when a release is published, or when a
 # pre-release becomes a release; a pre-release alone does not publish. See
-# "Releasing" in README.md.
+# docs/releasing.md.
 "on":
   release:
     types: [released]
@@ -62,7 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           env_api="repos/${{ github.repository }}/environments/production"
-          rules="The production environment needs required reviewers and deployments from release tags only (README, Releasing)."
+          rules="The production environment needs required reviewers and deployments from release tags only (docs/releasing.md)."
           env_json=$(gh api "$env_api") || { echo "::error::$rules"; exit 1; }
           reviewers=$(jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length' <<< "$env_json")
           custom=$(jq -r '.deployment_branch_policy.custom_branch_policies // false' <<< "$env_json")

@@ -5,7 +5,7 @@
 # Publishes the three Guild agents from a clean checkout, in order: the
 # operations agent, the Native reviewer, then the controller. The Release
 # workflow runs it when a maintainer publishes a GitHub release; see
-# "Releasing" in README.md.
+# docs/releasing.md.
 #
 #   scripts/release.sh check              Check that the versions agree. No Guild access.
 #   scripts/release.sh publish [--dry-run]
@@ -113,7 +113,7 @@ state() {
 }
 
 # Each operation an agent's code calls must be allowed for it in the review
-# workspace. A grant is a manual step (README "Agent grants"), so stop before
+# workspace. A grant is a manual step ("Agent grants" in docs/credentials.md), so stop before
 # publishing code that would call an operation the credential refuses.
 #
 # A matching DENY policy wins over any ALLOW (docs.guild.ai/platform/
@@ -128,7 +128,7 @@ state() {
 # session, not an API key: it answers an API key with 401 even when the
 # credential list just accepted the same key. In GitHub Actions the policy
 # check is then skipped with a warning, and a maintainer runs the dry run
-# locally instead (README, Releasing). A local run fails instead, since an
+# locally instead (docs/releasing.md). A local run fails instead, since an
 # exported GUILD_API_KEY would otherwise skip the one run that checks the
 # grants. Any other failure still stops the release.
 check_operations() {

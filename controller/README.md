@@ -17,7 +17,7 @@ the same read. See [Projected list results](OPERATIONS.md#projected-list-results
 ## Publishing
 
 A GitHub release publishes all three agents through the Release workflow
-(see [Releasing](../README.md#releasing)). The steps below are what it
+(see [Releasing](../docs/releasing.md)). The steps below are what it
 automates, for a first install or when the workflow cannot run. Run them
 from a clean checkout of `main`.
 
@@ -38,7 +38,7 @@ guild agent save linux-foundation~lfx-review-operations --path "$ops" \
 ```
 
 Install the operations agent in the review workspace and grant it the existing
-GitHub credential as described in [Agent grants](../README.md#agent-grants).
+GitHub credential as described in [Agent grants](../docs/credentials.md#agent-grants).
 Set `CRED`, `WS` and `OPS_AGENT_ID` to the credential, workspace and operations
 agent UUIDs. Grant the eight operations before publishing the Native reviewer.
 
@@ -52,7 +52,7 @@ guild credentials policy create "$CRED" \
 
 On a fresh install, only this agent needs `pulls_create_review`. During a
 migration, the previous Native reviewer also needs that permission for rollback,
-including on a replacement credential. See [Credential policy](../README.md#credential-policy).
+including on a replacement credential. See [Credential policy](../docs/credentials.md#credential-policy).
 
 Publish the Native reviewer from the repository root. The controller has no
 `guild.json`, so name the agent, and pass
@@ -191,8 +191,9 @@ handling before cutover.
    `pulls_update_review`, `issues_list_events`.
    Keep the Native policy and default-deny for unmatched operations. The
    workspace uses only credentials scoped to it, so also grant the
-   credential to the controller (root README, Agent grants). See the
-   root README's Credential policy commands. Verify access before cutover.
+   credential to the controller (`docs/credentials.md`, Agent grants). See
+   the Credential policy commands in `docs/credentials.md`. Verify access
+   before cutover.
 3. Deactivate all active originals: `guild trigger deactivate "$OLD_ID"`.
    Verify with `trigger get`; retain originals and let running reviews finish.
 4. Copy each snapshot into the flags below. Choose an unused `NEW_NAME`

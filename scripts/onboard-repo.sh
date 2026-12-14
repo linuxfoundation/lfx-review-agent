@@ -4,7 +4,7 @@
 #
 # Create the webhook triggers that send a repository's events to the
 # review controller, which runs its pre-check and then calls
-# lfx-review-agent (onboarding step 4 in README.md). Skips triggers that
+# lfx-review-agent (onboarding step 4 in docs/onboarding.md). Skips triggers that
 # already exist, so it is safe to run again.
 #
 # Usage: WS=<workspace-id> scripts/onboard-repo.sh <repo> [<repo>...]
@@ -17,7 +17,7 @@ set -euo pipefail
 
 # Every event the agent handles (PROMPT.md, Step 0), as
 # "<event> <action> <name suffix>". When the agent handles a new event,
-# add it here and in README.md, then rerun this script for every onboarded
+# add it here and in docs/triggers.md, then rerun this script for every onboarded
 # repository.
 TRIGGERS=(
   "pull_request opened opened"

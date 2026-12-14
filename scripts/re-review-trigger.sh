@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Put the Guild comment filter on every `issue_comment created` trigger
-# for the review controller, then activate it (README.md, Triggers). With the
+# for the review controller, then activate it (docs/triggers.md). With the
 # filter, only a comment that starts with `@lfx-one re-review` starts a
 # session; other comments never wake the model.
 #

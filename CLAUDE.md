@@ -15,8 +15,9 @@ webhook trigger runs before it calls the reviewer.
 | --- | --- |
 | `PROMPT.md` | The Native reviewer's instructions and review policy. |
 | `guild.yaml` | Guild manifest: the `lfx-one-github` integration and the reviewer’s GitHub tools and operations agent. |
-| `README.md` | Setup: onboarding steps, workspace variables, triggers, credential policy, test checklist. |
+| `README.md` | What the agent does, the system overview, and a short summary of each operator guide in `docs/`. |
 | `docs/index.md` | Architecture overview (the TechDocs home page). Update it when the run flow, gates, verdict rules or file layout change. |
+| `docs/*.md` (other pages) | Operator guides: releasing, onboarding and workspace variables, triggers, reviewer identity and credentials, documentation check, finding metadata, time source, test checklist. When a guide changes what its README summary says, update the summary too. |
 | `scripts/onboard-repo.sh` | Creates a repository's webhook triggers (onboarding step 4). |
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule from the webhook triggers. |
 | `scripts/re-review-trigger.sh` | Adds the `@lfx-one re-review` comment filter to existing re-review triggers and activates them. |
@@ -47,8 +48,8 @@ through `.git/info/exclude`. Never commit them.
   `REVIEW_AGENT_HELP_URL`, `REVIEW_ONLY_REPOS`). The build validates these
   references. Do not write other `{{ }}` text in the prompt.
 - Tool names are the `lfx_one_github_*` names in `guild.yaml`. Adding a tool
-  to the prompt means adding it to `guild.yaml` and to the README credential
-  policy.
+  to the prompt means adding it to `guild.yaml` and to the credential policy in
+  `docs/credentials.md`.
 - Comment and review markers (`<!-- lfx-review-agent:review -->`,
   `:review-of`, `:session`, `:superseded`, `:cap`, `:debounce`, `:skip`,
   `:request`, `:abandoned`, `:approval-withheld`, `:excluded`, `:summary`,
@@ -72,14 +73,13 @@ through `.git/info/exclude`. Never commit them.
   notice in controller/agent.ts, synchronized with the prompt.
 - The "Documentation" section format that repositories put in their rule
   files (Step 4, "Documentation candidates") is a contract they rely on.
-  Changing it means updating the "Documentation check" section of
-  `README.md` too.
+  Changing it means updating `docs/documentation-check.md` too.
 - Guild does not enforce `enum` values in a request. A fixed value in an
   operation's path broke Guild's operation generation (1.0.6): generation
   stops at the first failing operation, so check that `operation list`
   shows every operation before `version build`.
 - Handling a new webhook event in Step 0 means adding it to `TRIGGERS` in
-  `scripts/onboard-repo.sh` and to the trigger table in `README.md`, then
+  `scripts/onboard-repo.sh` and to the trigger table in `docs/triggers.md`, then
   rerunning the script for every onboarded repository.
 - Every PR that changes what Guild deploys (`PROMPT.md`, `guild.yaml`)
   bumps the version in the "Agent version" section of `PROMPT.md` to the

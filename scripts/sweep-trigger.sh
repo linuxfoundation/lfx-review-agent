@@ -2,8 +2,8 @@
 # Copyright The Linux Foundation and each contributor to LFX.
 # SPDX-License-Identifier: MIT
 #
-# Set the sweep trigger's repository list and schedule (README.md,
-# Triggers).
+# Set the sweep trigger's repository list and schedule
+# (docs/triggers.md).
 # The list is built from the workspace's active `pull_request synchronize`
 # triggers for the Native reviewer, controller and optional REVIEW_AGENT.
 # Onboarding is the source of truth. Rerun it after onboarding a repository.

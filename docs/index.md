@@ -25,8 +25,18 @@ reviews as the `lfx-one` GitHub account. It uses four components:
 The scripts in `scripts/` do not review anything. They create and update
 Guild triggers with the `guild` CLI.
 
-`README.md` is the operator guide: setup, triggers, credentials and the
-test checklist. This page explains how the parts fit together.
+This page explains how the parts fit together. The operator guides cover
+the rest:
+
+- [Releasing](releasing.md)
+- [Onboarding](onboarding.md): workspace variables and the steps for a
+  new repository
+- [Triggers](triggers.md)
+- [Reviewer identity and credentials](credentials.md)
+- [Documentation check](documentation-check.md)
+- [Finding metadata](finding-metadata.md)
+- [Time source](time-source.md)
+- [Test checklist](test-checklist.md)
 
 ## How a review runs
 
@@ -184,7 +194,7 @@ pushes. The engineering-metrics collector reads them; see
   `controller/package.json`.
 - Publish the integration, then the operations agent, the Native reviewer
   and finally the controller. A GitHub release publishes the three agents
-  in that order (README "Releasing"); the integration stays a manual step.
+  in that order ([Releasing](releasing.md)); the integration stays a manual step.
   Before pinning a new integration version, check that `operation list`
   shows every operation (see `CLAUDE.md`).
 - Guild does not enforce `enum` values in a request. The enums in the
@@ -209,5 +219,7 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/test-sweep-trigger.py` | Offline test for `sweep-trigger.sh`. |
 | `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
 | `scripts/test-release.sh` | Offline test for `release.sh`. |
+| `README.md` | What the agent does, the system overview, and a summary of each operator guide. |
+| `docs/` | This page and the operator guides listed above. |
 | `specs/` | Design records for the sweep (001), context limits (002), the documentation check (003) and finding metadata (004). |
 | `.github/workflows/` | Agent version check, license header check, the release script test and version check, and the Release workflow that publishes the agents. |
