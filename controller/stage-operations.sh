@@ -27,8 +27,9 @@ for (const path of ["package.json", "package-lock.json"]) {
 JS
 # The Guild CLI warns "Agent will use legacy dependency installation" when
 # package-lock.json is not tracked in git. Add it to a repository's index here
-# so its check passes; Guild never uploads .git. stdout carries only the path.
+# so its check passes; Guild never uploads .git. -f adds it even when a global
+# git ignore file lists lockfiles. stdout carries only the path.
 git init -q
-git add package-lock.json
+git add -f package-lock.json
 trap - EXIT
 echo "$stage"
