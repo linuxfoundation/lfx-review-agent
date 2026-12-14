@@ -291,7 +291,7 @@ not retryable.
 
 ## Agent version
 
-This prompt is review agent version **`0.1.43`**. Step 3.5 shows it in the
+This prompt is review agent version **`0.1.44`**. Step 3.5 shows it in the
 start comment so readers can tell which version ran a review. Use this
 value exactly; it is not read from any tool or from the webhook payload.
 
@@ -1301,8 +1301,10 @@ new one, and so a concurrent firing can see an in-progress session (Step
    sentence `The hourly check started this review.` right after the first
    sentence.
 
-4. The tool verifies the posting identity, rereads comments, and settles
-   ownership by the first-line session marker. On `superseded`, stop.
+4. Before posting, the tool checks that `review_number` is
+   `next_review_number`, and posts nothing when it is not. It then verifies
+   the posting identity, rereads comments, and settles ownership by the
+   first-line session marker. On `superseded`, stop.
    On `owner`, keep the returned
    `comment_id` and URL for Step 6, record label warnings, and proceed.
    A tool error stops the run.

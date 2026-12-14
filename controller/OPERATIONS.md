@@ -24,3 +24,22 @@ every comment body whole. Whether any earlier projected list was a review
 list is unknown. `_meta` gives no way to detect a truncated body. `finish`
 rewrites the start notice from the body it read, so a truncated notice body
 would be written back.
+
+## Claim numbering
+
+Before `claim` posts the start notice, it reads the PR's comments and checks
+`review_number`. The next number is one more than the highest `review=N` in
+the reviewer's own `session` and `abandoned` markers, escaped or not. A claim
+may also reuse the highest number while every comment that carries it is
+still a start notice: a concurrent run read the same history, and the
+ownership check after posting supersedes the later notice. Any other number
+fails with the expected one, and nothing is posted. This read is separate
+from the ownership reread, because a notice with a wrong number would
+otherwise be on the PR before the check, where later runs count from it.
+
+## Escaped markers
+
+The model sometimes writes a marker as `&lt;!-- ... --&gt;`. `submit` and
+`correct` write escaped agent markers literally in the review body and in
+each inline comment body, so later runs and the metrics collector can read
+`finding` markers. Escaped text inside Markdown code stays as it is.

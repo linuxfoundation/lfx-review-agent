@@ -58,6 +58,26 @@ function sessionStart(body: string | undefined, prefix: string): string | undefi
   if (timestamp.safeParse(start).success) return start;
 }
 
+// The next number is one more than the highest own session or abandoned
+// marker. A run may reuse the highest number while every comment carrying it
+// is still a start notice: a concurrent run read the same history, and the
+// ownership check supersedes the later notice.
+function checkReviewNumber(rows: z.infer<typeof commentMetadata>[], login: string, n: number) {
+  const numbered = rows.filter(c => c.user?.login === login).map(c => ({c,
+    numbers:[...markerText(c.body).matchAll(/<!-- lfx-review-agent:(?:session|abandoned) review=(\d+) started=\S+ -->/g)].map(m => Number(m[1]))}));
+  const highest = Math.max(0, ...numbered.flatMap(x => x.numbers));
+  const concurrent = n === highest && numbered.every(x => !x.numbers.includes(n) || commentClass(x.c) === "start");
+  if (n !== highest + 1 && !concurrent)
+    throw Error(`review_number ${n} is not the next review number; expected ${highest + 1}`);
+}
+
+// The review body and each inline comment body, with escaped markers written literally.
+function literalReview(r: z.infer<typeof review>): z.infer<typeof review> {
+  const out = { ...r, body:literalMarkers(r.body) ?? r.body };
+  if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body) ?? c.body }));
+  return out;
+}
+
 function validateNotice(body: string, marker: string) {
   if (markerText(body).slice(marker.length).includes("lfx-review-agent:") || commentClass({body}) !== "start" ||
       !markerText(body + summary).endsWith(summary))
@@ -113,7 +133,7 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
   const login = task.env.REVIEWER_LOGIN;
   if (!login) throw Error("REVIEWER_LOGIN is required");
   const { action, repo, pull_number } = input;
-  const payload = input.review && { ...input.review, body:literalMarkers(input.review.body) ?? input.review.body };
+  const payload = input.review && literalReview(input.review);
   const target = { owner: "linuxfoundation", repo };
   const pr = { ...target, pull_number };
   const issue = { ...target, issue_number: pull_number };
@@ -135,6 +155,7 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     // Allow one minute of skew between GitHub and the operations runtime.
     if (Date.parse(input.started) > Date.now() + 60_000) throw Error("Review start is in the future");
     validateNotice(input.notice, marker);
+    checkReviewNumber(await readComments(task, issue), login, input.review_number);
     const posted = await task.tools.lfx_one_github_issues_create_comment({ ...issue, body: input.notice });
     if (posted.user?.login !== login) throw Error(`Unexpected start notice author: got ${posted.user?.login ?? "(missing)"}, expected ${login}`);
     let matching, same, id;

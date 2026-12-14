@@ -147,7 +147,10 @@ test("claim stops on an unexpected identity or when the reread and recovery labe
   await assert.rejects(call("claim", {notice}), /author/);
   assert.equal(labels.size, 0);
   tools.lfx_one_github_issues_create_comment = post;
-  tools.lfx_one_github_issues_list_comments = async () => {throw Error("unavailable")};
+  const list = tools.lfx_one_github_issues_list_comments;
+  let posted = false;
+  tools.lfx_one_github_issues_create_comment = async args => { posted = true; return post(args); };
+  tools.lfx_one_github_issues_list_comments = async args => { if (posted) throw Error("unavailable"); return list(args); };
   tools.lfx_one_github_issues_add_labels = async () => {throw Error("unavailable")};
   await assert.rejects(call("claim", {notice}), /both failed/);
 });
@@ -610,4 +613,44 @@ test("a projected review list missing items stops check", async () => {
   const list = tools.lfx_one_github_pulls_list_reviews;
   tools.lfx_one_github_pulls_list_reviews = async args => ({_meta:{projected:true, totalItems:3}, items:await list(args)});
   await assert.rejects(call("check"), /pulls_list_reviews returned a projected list with 0 of 3 items/);
+});
+
+test("submit writes escaped markers in inline comments literally", async () => {
+  const {call, reviews} = sandbox();
+  await call("claim", {notice});
+  const {checked} = await call("check");
+  const finding = "<!-- lfx-review-agent:finding id=r1-f1 severity=minor dimension=correctness topic=logic -->";
+  const escape = text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const quoted = "`" + escape(finding) + "`";
+  const comments = [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + escape(finding)}, {path:"b", line:3, body:"Plain " + finding}];
+  await call("submit", {checked, review:{event:"COMMENT", body, commit_id:"old", comments}});
+  assert.deepEqual(reviews[0].comments, [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + finding}, comments[1]]);
+});
+
+const session = (n, start = started) => `<!-- lfx-review-agent:session review=${n} started=${start} -->`;
+const recap = n => session(n) + "\nReviewing.\n\n---\n\n<!-- lfx-review-agent:summary -->\nDone.";
+const claimNumber = (call, n) => call("claim", {review_number:n, notice:notice.replace("review=1", `review=${n}`)});
+
+test("claim accepts only the next review number and posts nothing otherwise", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:started}, {id:2, user:{login:"other"}, body:session(7)});
+  await assert.rejects(claimNumber(call, 1), /review_number 1 is not the next review number; expected 2/);
+  await assert.rejects(claimNumber(call, 3), /expected 2/);
+  assert.equal(comments.length, 2);
+  assert.equal((await claimNumber(call, 2)).status, "owner");
+});
+
+test("claim counts abandoned and escaped session markers", async () => {
+  const {call, comments} = sandbox();
+  const escaped = recap(1).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  comments.push({id:1, user, body:escaped}, {id:2, user, body:`<!-- lfx-review-agent:abandoned review=2 started=${started} -->\nThat review did not finish.`});
+  await assert.rejects(claimNumber(call, 2), /expected 3/);
+  assert.equal((await claimNumber(call, 3)).status, "owner");
+});
+
+test("a claim that reuses a running start's number is superseded", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1)}, {id:2, user, body:session(2) + "\nReviewing."});
+  assert.equal((await claimNumber(call, 2)).status, "superseded");
+  assert.match(comments[2].body, /^<!-- lfx-review-agent:superseded review=2 -->/);
 });
