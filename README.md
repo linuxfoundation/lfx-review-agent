@@ -206,7 +206,9 @@ a release.
 
 The publish job runs on the Node version in `.nvmrc`. Use the same version
 for local builds (`nvm use`). Guild builds the agents on its own image
-(`node:25-alpine` as of December 2026), whatever `.nvmrc` says.
+(`node:25-alpine` as of December 2026), whatever `.nvmrc` says. Tests that
+pass on the `.nvmrc` version do not prove the code runs on Guild's older
+Node, so avoid JavaScript features that Guild's version lacks.
 
 A maintainer can run the same steps locally after `guild auth login`:
 

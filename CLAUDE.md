@@ -110,7 +110,8 @@ workflow fails a PR that changes them without a bump.
 - `.nvmrc` sets the Node version for local builds and the Release
   workflow's publish job. Guild's build uses its own image
   (`node:25-alpine` as of December 2026), so a Node change in `.nvmrc`
-  does not reach Guild.
+  does not reach Guild. Tests that pass on the `.nvmrc` version do not
+  prove the code runs on Guild's older Node.
 - Run `npm ci` and then `npm test` in `controller/` before every controller
   PR and publish. `npm ci` installs what `package-lock.json` pins; `git pull`
   leaves `node_modules` on the old versions. `npm test` builds with
