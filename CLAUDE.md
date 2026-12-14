@@ -114,10 +114,19 @@ workflow fails a PR that changes them without a bump.
   that Guild's clean build rejected.
 - Publishing differs from the Native reviewer: see "Publishing" in
   `controller/README.md` (agent name, `--no-bump`).
-- Guild's runtime supplies zod. Pin zod to the version in
-  `scripts/release.sh` and choose an `@guildai/agents-sdk` version whose
-  peer range includes it. Run `scripts/release.sh check` after updating
-  the lockfile.
+- Guild's runtime supplies zod, and `guild agent save` rejects a lockfile
+  whose zod differs: "package-lock.json locks zod at A, but the runtime
+  requires B". `scripts/release.sh check` compares the lockfile with
+  `runtime_zod`, not with Guild's runtime, so only that error shows the
+  runtime moved. When it appears, set `runtime_zod` to B, pin zod to B in
+  `controller/package.json`, and choose an `@guildai/agents-sdk` version
+  whose zod peer range includes it. Run `scripts/release.sh check` after
+  updating the lockfile.
+- `controller/package.json` pins the Guild packages and `@babel/cli` to
+  exact versions. The build runs Guild's
+  `@guildai/babel-plugin-agent-compiler` through Babel 8. After changing
+  either, compare `dist/agent.compiled.js` and
+  `dist/review-operations.compiled.js` with the previous build.
 
 ## Git workflow
 

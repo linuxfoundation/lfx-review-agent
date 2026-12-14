@@ -1,6 +1,6 @@
 {
   "name": "@guildai/linux-foundation~lfx-review-controller",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "author": "The Linux Foundation and contributors",
   "type": "module",
   "exports": {
@@ -18,8 +18,8 @@
     "test": "npm run build && babel ./dist/review-operations.js --out-file ./dist/review-operations.compiled.js --plugins @guildai/babel-plugin-agent-compiler && node --test tests/*.test.mjs"
   },
   "devDependencies": {
-    "@babel/cli": "^7.28.3",
-    "@guildai/babel-plugin-agent-compiler": "*",
+    "@babel/cli": "8.1.7",
+    "@guildai/babel-plugin-agent-compiler": "0.0.26",
     "esbuild": "^0.28.0",
     "typescript": "^5.7.0"
   },
