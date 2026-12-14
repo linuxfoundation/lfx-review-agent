@@ -123,15 +123,36 @@ state() {
 # workspaces from this key counts as matching; an ALLOW counts only for
 # the agents and workspaces it shows, so an empty list with hidden entries
 # grants nothing.
+#
+# Guild's policy list (GET /credentials/{id}/policies) accepts only a signed-in
+# session, not an API key: it answers an API key with 401 even when the
+# credential list just accepted the same key. In GitHub Actions the policy
+# check is then skipped with a warning, and a maintainer runs the dry run
+# locally instead (README, Releasing). A local run fails instead, since an
+# exported GUILD_API_KEY would otherwise skip the one run that checks the
+# grants. Any other failure still stops the release.
 check_operations() {
-  local credentials credential policies missing=() agent file used result gap denied
+  local credentials credential policies errors missing=() agent file used result gap denied
   credentials=$(list_all guild credentials list --owner "$owner" --search lfx-one-github) ||
     fail "Could not list the $owner credentials."
   credential=$(jq -r --arg i "$integration" '[.[] | select(.integration.full_name == $i) | .id]
     | if length == 1 then .[0] else empty end' <<< "$credentials")
   [[ $credential ]] || fail "Expected one $integration credential."
-  policies=$(list_all guild credentials policy list "$credential") ||
+  errors=$(mktemp)
+  if ! policies=$(list_all guild credentials policy list "$credential" 2> "$errors"); then
+    cat "$errors" >&2
+    if [[ ${GUILD_API_KEY:-} ]] && grep -q 'GUILD_API_KEY was rejected' "$errors"; then
+      rm -f -- "$errors"
+      if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+        fail "Guild does not accept an API key for credential policies. Unset GUILD_API_KEY and run again signed in with guild auth login."
+      fi
+      echo "::warning::Guild does not accept an API key for credential policies, so the grants were not checked. Run scripts/release.sh publish --dry-run while signed in to Guild before releasing a change to the GitHub operations an agent calls."
+      return 0
+    fi
+    rm -f -- "$errors"
     fail "Could not list the policies of credential $credential."
+  fi
+  rm -f -- "$errors"
   for pair in lfx-review-agent:guild.yaml lfx-review-operations:controller/review-operations.ts \
       lfx-review-controller:controller/agent.ts; do
     agent=${pair%%:*} file=${pair#*:}
@@ -163,8 +184,9 @@ check_operations() {
   fi
 }
 
-# In CI the API key also reads Guild's npm registry. Locally, npm uses the
-# maintainer's own registry login.
+# In CI, npm reads Guild's registry with the API key; only a release that
+# publishes a new version reaches this. Locally, npm uses the maintainer's own
+# registry login.
 npm_login() {
   [[ ${GUILD_API_KEY:-} && -z ${NPM_CONFIG_USERCONFIG:-} ]] || return 0
   NPM_CONFIG_USERCONFIG=$(mktemp)
@@ -233,7 +255,7 @@ publish() {
   local dry_run=$1 agent version current steps=()
   check
   [[ $dry_run == true ]] || require_clean_tree
-  guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Set GUILD_API_KEY or run guild auth login."
+  guild auth status --non-interactive > /dev/null || fail "Not signed in to Guild. Run guild auth login; the Release workflow sets GUILD_API_KEY itself."
   for entry in "lfx-review-operations $ops_version operations" "lfx-review-agent $prompt_version reviewer" \
       "lfx-review-controller $controller_version controller"; do
     read -r agent version step <<< "$entry"
@@ -245,7 +267,8 @@ publish() {
     esac
   done
   # Run even when nothing is new, so a release of an already published tag
-  # still tests every read the API key needs.
+  # still tests the Guild reads the API key needs. The npm registry read is
+  # tested only when something is published.
   check_operations
   if ((${#steps[@]} == 0)); then
     echo "Nothing to publish."
