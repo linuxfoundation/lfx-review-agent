@@ -42,6 +42,8 @@ const tools = {
   lfx_one_github_issues_add_labels: github.lfx_one_github_issues_add_labels, lfx_one_github_issues_remove_label: github.lfx_one_github_issues_remove_label,
 };
 type OpsTask = Task<typeof tools>;
+type ReviewRow = z.infer<typeof reviewMetadata>;
+type Target = {owner: string; repo: string; pull_number: number};
 async function readComments(task: OpsTask, issue: {owner: string; repo: string; issue_number: number}) {
   const rows: z.infer<typeof commentMetadata>[] = [];
   for (let page = 1;; page++) {
@@ -93,14 +95,16 @@ function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, sta
   return {verdict: running ? "concurrent" : "renumber", next};
 }
 
-// Withdraws this run's start notice. The pending label goes on first, so a
-// sweep comes back if no run ends up owning the review, even when the rewrite
-// below fails. A 5xx rewrite failure is retried once.
-async function withdraw(task: OpsTask, issue: {owner: string; repo: string; issue_number: number}, label: "lfx-review-agent-pending",
+// Withdraws this run's start notice. The pending label, when given, goes on
+// first, so a sweep comes back if no run ends up owning the review, even when
+// the rewrite below fails. A 5xx rewrite failure is retried once.
+async function withdraw(task: OpsTask, issue: {owner: string; repo: string; issue_number: number}, label: "lfx-review-agent-pending" | undefined,
     comment_id: number, body: string, warnings: string[]) {
   let labelled = true;
-  try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); }
-  catch { labelled = false; warnings.push("Pending label could not be added"); }
+  if (label) {
+    try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); }
+    catch { labelled = false; warnings.push("Pending label could not be added"); }
+  }
   const rewrite = { owner: issue.owner, repo: issue.repo, comment_id, body };
   let failure: string | undefined;
   try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
@@ -109,6 +113,42 @@ async function withdraw(task: OpsTask, issue: {owner: string; repo: string; issu
     try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
   }
   if (failure) throw Error(labelled ? failure : "Withdrawing the start notice and pending label both failed");
+}
+
+// Step 1.5's attempt_count over the own comments posted before this run's
+// notice: comments with a session marker, less stale starts with no published
+// review. A stale start (review=N, started=T) has one when an own review
+// carries `review-of review=N`, or has no review-of marker and was submitted
+// from T until the next own session or abandoned marker's `started`.
+function countAttempts(earlier: z.infer<typeof commentMetadata>[], reviews: ReviewRow[], login: string, started: string) {
+  const at = Date.parse(started);
+  const marks = earlier.flatMap(c => [...markerText(c.body).matchAll(/<!-- lfx-review-agent:(?:session|abandoned) review=\d+ started=(\S+) -->/g)]
+    .map(m => Date.parse(m[1])));
+  const published = reviews.flatMap(r => {
+    const text = markerText(r.body);
+    const own = r.user?.login === login && (text.includes("<!-- lfx-review-agent:review -->") ||
+      (text.includes(tooLargeMarker) && text.includes("<!-- lfx-review-agent:review-of ")));
+    return own ? [{text, at: Date.parse(r.submitted_at ?? "")}] : [];
+  });
+  const sessions = earlier.filter(c => ["start", "summary"].includes(commentClass(c)));
+  const abandoned = sessions.filter(c => {
+    if (commentClass(c) !== "start" || !(at - Date.parse(c.updated_at ?? c.created_at ?? "") > STALE_START_MS)) return false;
+    const m = markerText(c.body).match(/<!-- lfx-review-agent:session review=(\d+) started=(\S+) -->/);
+    const t = Date.parse(m?.[2] ?? "");
+    const next = Math.min(Infinity, ...marks.filter(x => x > t));
+    return !published.some(r => r.text.includes(`<!-- lfx-review-agent:review-of review=${m?.[1]} -->`) ||
+      (!r.text.includes("<!-- lfx-review-agent:review-of ") && r.at >= t && r.at < next));
+  });
+  return sessions.length - abandoned.length;
+}
+
+async function attemptCount(task: OpsTask, pr: Target, login: string, earlier: z.infer<typeof commentMetadata>[], started: string) {
+  const rows: ReviewRow[] = [];
+  for (let page = 1;; page++) {
+    const batch = listItems(await task.tools.lfx_one_github_pulls_list_reviews({ ...pr, page, per_page: 100 }), "pulls_list_reviews");
+    rows.push(...batch);
+    if (batch.length < 100) return countAttempts(earlier, rows, login, started);
+  }
 }
 
 // A claim result, with label warnings only when there are any.
@@ -143,9 +183,6 @@ function reviewOnlyRepo(owner: string, repo: string, list: string | undefined): 
     return (name.includes("/") ? name : "linuxfoundation/" + name) === fullName;
   });
 }
-
-type ReviewRow = z.infer<typeof reviewMetadata>;
-type Target = {owner: string; repo: string; pull_number: number};
 
 async function reviewState(task: OpsTask, pr: Target, login: string, marker: string, started: number, correcting?: number) {
   let original: ReviewRow | undefined, submitted: ReviewRow | undefined, live: ReviewRow | undefined;
@@ -219,8 +256,27 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
       try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Ownership check and pending label both failed"); }
       throw Error(message);
     }
-    const number = reviewNumber(rows.filter(c => c.user?.login === login && c.id < id), input.review_number, input.started);
+    const earlier = rows.filter(c => c.user?.login === login && c.id < id);
+    const number = reviewNumber(earlier, input.review_number, input.started);
     const superseded = `<!-- lfx-review-agent:superseded review=${input.review_number} -->\n`;
+    // A miscounted history may hide the attempt cap too, so recheck gate A
+    // before renumbering. Like a sweep's gate A stop, this removes the label.
+    // When the review list cannot be read, withdraw as for any non-owner claim.
+    let attempts = 0;
+    if (number.verdict === "renumber") {
+      try { attempts = await attemptCount(task, pr, login, earlier, input.started); }
+      catch (error) {
+        const message = String(error);
+        await withdraw(task, issue, label, id, superseded + "The review history could not be read to check the review limit.", warnings);
+        throw Error(message);
+      }
+    }
+    if (attempts >= 10) {
+      await withdraw(task, issue, undefined, id, superseded + "This pull request already had 10 auto-reviews, the maximum for this automation. Further review should be manual.", warnings);
+      try { await task.tools.lfx_one_github_issues_remove_label({ ...issue, name: label }); }
+      catch (error) { if (!/\b404\b/.test(String(error))) warnings.push("Pending label removal failed"); }
+      return claimResult({ status: "capped" }, warnings);
+    }
     if (number.verdict === "renumber") {
       await withdraw(task, issue, label, id, superseded + `This start notice had the wrong review number; review ${number.next} follows.`, warnings);
       return claimResult({ status: "renumber", review_number: number.next }, warnings);

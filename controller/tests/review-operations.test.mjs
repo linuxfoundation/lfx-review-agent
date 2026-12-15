@@ -789,3 +789,41 @@ test("a failed withdrawal keeps the pending label", async () => {
     assert.equal(labels.has("pending"), true);
   }
 });
+
+test("a renumber at the attempt cap stops the claim and removes the label", async () => {
+  const {call, comments, labels} = sandbox();
+  for (let n = 1; n <= 10; n++) comments.push({id:n, user, body:recap(n), created_at:earlier});
+  labels.add("pending");
+  assert.deepEqual(await claimNumber(call, 10), {status:"capped"});
+  supersededAs(comments[10], 10);
+  assert.match(comments[10].body, /already had 10 auto-reviews/);
+  assert.equal(labels.has("pending"), false);
+});
+
+test("the cap check leaves out stale starts with no published review", async () => {
+  const hung = (n, at = earlier) => ({id:n, user, body:session(n).replace(earlier, at) + "\nReviewing.", created_at:at});
+  const nine = () => Array.from({length:9}, (_, i) => ({id:i + 1, user, body:recap(i + 1), created_at:earlier}));
+  const {call, comments} = sandbox();
+  comments.push(...nine(), hung(10));
+  assert.deepEqual(await claimNumber(call, 9), {status:"renumber", review_number:11});
+
+  const reviewed = sandbox();
+  reviewed.comments.push(...nine(), hung(10));
+  reviewed.reviews.push({id:1, user, state:"COMMENTED", body:body.replace("review=1", "review=10"), submitted_at:earlier});
+  assert.deepEqual(await claimNumber(reviewed.call, 9), {status:"capped"});
+
+  const legacy = sandbox();
+  legacy.comments.push(...nine(), hung(10, "2026-11-30T11:05:00Z"));
+  legacy.reviews.push({id:1, user, state:"COMMENTED", body:"<!-- lfx-review-agent:review -->\nOld", submitted_at:"2026-11-30T11:06:00Z"},
+    {id:2, user:{login:"other"}, state:"COMMENTED", body, submitted_at:"2026-11-30T11:06:00Z"});
+  assert.deepEqual(await claimNumber(legacy.call, 9), {status:"capped"});
+});
+
+test("a failed review list read withdraws a renumber", async () => {
+  const {call, comments, labels, tools} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier});
+  tools.lfx_one_github_pulls_list_reviews = async () => { throw Error("502 Bad Gateway"); };
+  await assert.rejects(claimNumber(call, 1), /502/);
+  supersededAs(comments[1], 1);
+  assert.equal(labels.has("pending"), true);
+});

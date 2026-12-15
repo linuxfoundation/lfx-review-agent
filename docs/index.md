@@ -116,7 +116,7 @@ search in a row.
 | 2 | Derives the review cycle from its own earlier reviews. |
 | 3 | Decides between an initial review, a follow-up of the new commits, or no review. A push to a pull request with no review that was opened or marked ready recently starts the initial review. |
 | 3.2 | Checks the "Review exclusions" table. |
-| 3.5 | The operations agent posts the start comment, checks the review number (renumbering a miscount once) and resolves concurrent claims. |
+| 3.5 | The operations agent posts the start comment, checks the review number (renumbering a miscount once, unless the PR already had 10 reviews) and resolves concurrent claims. |
 | 4 | Reads the diff, the commits and the repository's rule files, and reviews them. |
 | 5 | The reviewer chooses the verdict. The operations agent checks current state, submits and verifies the review. |
 | 6 | The operations agent appends the reviewer’s recap to the winning start comment and updates the pending label. |

@@ -49,19 +49,29 @@ review.
   that history and it miscounted, so the tool returns `renumber` with the
   next number and the reviewer claims once more.
 
-On every result except `owner`, the tool adds the pending label first and
-then rewrites its notice as `superseded`, which later runs do not count. The
-label means a sweep comes back if no run ends up owning the review, for
-example when two runs each withdraw because of the other. When the winning
-run finishes after the label goes on, it removes the label; otherwise one
-sweep finds no review due and removes it. The tool retries a 5xx rewrite
-failure once, then returns the error. A later sweep closes out a notice left
-live only when its number has no published review. A notice that reuses the
-number of a finished review stays a stale start: the PR shows a start notice
-for that number that never gets a summary, and the run fails with the
-rewrite error. Replace the notice's whole body by hand, as the tool would
-have: `<!-- lfx-review-agent:superseded review=N -->` on the first line,
-then one line saying the notice had the wrong review number.
+A miscount may hide the gate A cap of 10 auto-reviews as well, so before
+returning `renumber` the tool counts attempts the way Step 1.5 does. It
+reads the PR's reviews, counts the own comments with a session marker, and
+leaves out start notices past the hang limit that have no published review.
+At 10 or more it rewrites its notice as `superseded`, saying the pull
+request reached the limit, removes the pending label as a sweep's gate A
+stop does, and returns `capped`. It adds no label, so the sweep does not
+come back to the PR every hour. If the review list cannot be read, the tool
+withdraws the notice with the pending label and returns the error.
+
+On every result except `owner` and `capped`, the tool adds the pending label
+first and then rewrites its notice as `superseded`, which later runs do not
+count. The label means a sweep comes back if no run ends up owning the review,
+for example when two runs each withdraw because of the other. When the winning
+run finishes after the label goes on, it removes the label; otherwise one sweep
+finds no review due and removes it. The tool retries a 5xx rewrite failure
+once, then returns the error. A later sweep closes out a notice left live only
+when its number has no published review. A notice that reuses the number of a
+finished review stays a stale start: the PR shows a start notice for that
+number that never gets a summary, and the run fails with the rewrite error.
+Replace the notice's whole body by hand, as the tool would have:
+`<!-- lfx-review-agent:superseded review=N -->` on the first line, then one
+line saying the notice had the wrong review number.
 
 The check runs on the read after posting, so a failed read keeps its
 existing handling: the pending label, and the abandoned and stalled limits

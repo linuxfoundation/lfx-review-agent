@@ -369,6 +369,8 @@ Never rename it: open pull requests carry it.
   posted. The operations tool also adds it when `claim` returns
   `superseded` or `renumber`, so a sweep comes back if no run ends up
   owning the review.
+- **Remove** it when `claim` returns `capped`; the operations tool does
+  this, as a sweep's gate A stop does.
 - **Remove** it in Step 6 after the recap is written, then call
   `lfx_one_github_pulls_get`, and add it again if `head.sha` differs from
   `head_sha` or the read fails. Removing before the check means a push
@@ -1309,9 +1311,12 @@ new one, and so a concurrent firing can see an in-progress session (Step
    `renumber`, the number was wrong and the tool has marked the notice
    superseded: call `claim` once more with the returned `review_number`,
    `started` unchanged and the notice rewritten for that number, and use
-   that number for the rest of the run. On `superseded`, or `renumber`
-   from that second claim, stop. On `owner`, keep the returned
-   `comment_id` and URL for Step 6, record label warnings, and proceed.
+   that number for the rest of the run. On `capped`, the tool found that
+   the pull request already reached the gate A cap: it has withdrawn the
+   notice and removed the pending label; stop without a cap notice. On
+   `superseded`, or `renumber` from that second claim, stop. On `owner`,
+   keep the returned `comment_id` and URL for Step 6, record label
+   warnings, and proceed.
    A tool error stops the run.
 
 ## Step 4: Run the review
