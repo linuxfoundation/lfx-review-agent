@@ -24,7 +24,7 @@ owner=linux-foundation
 workspace=$owner~lfx-reviews
 integration=$owner~lfx-one-github
 # Guild's TypeScript runtime supplies zod, and its build rejects a lockfile
-# with another version (CLAUDE.md, "Editing controller/").
+# with another version (AGENTS.md, "Editing controller/").
 runtime_zod=4.6.7
 message="Release ${RELEASE_TAG:-$(git describe --tags --always)}"
 

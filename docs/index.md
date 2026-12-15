@@ -168,7 +168,7 @@ Guild cannot request GitHub's raw text form.
 
 Neither agent keeps a database. Each run rebuilds the review cycle from
 hidden HTML-comment markers in the agent's own comments and reviews, for
-example `<!-- lfx-review-agent:review -->`. `CLAUDE.md` lists every
+example `<!-- lfx-review-agent:review -->`. `AGENTS.md` lists every
 marker. Open pull requests carry these markers, the `[docs]` title tag,
 the `lfx-review-agent-pending` label and the `lfx_review_agent_event`
 sweep input key, so renaming any of them breaks the cycle state on those
@@ -196,7 +196,7 @@ pushes. The engineering-metrics collector reads them; see
   and finally the controller. A GitHub release publishes the three agents
   in that order ([Releasing](releasing.md)); the integration stays a manual step.
   Before pinning a new integration version, check that `operation list`
-  shows every operation (see `CLAUDE.md`).
+  shows every operation (see `AGENTS.md`).
 - Guild does not enforce `enum` values in a request. The enums in the
   OpenAPI spec document intent; the prompt has to send the right values.
 

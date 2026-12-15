@@ -57,9 +57,9 @@ operations; if that would pass 10, leave out a page that matters less.
 - `github` (`linuxfoundation/lfx-review-agent`): the source of truth.
 - `origin` (Guild git host): a deploy target. Do not force-push to it
   without asking. Publishing runs from the Release workflow or a
-  maintainer's `scripts/release.sh publish`, never from Claude. Claude may
-  run `scripts/release.sh check` and `scripts/release.sh publish --dry-run`,
-  which make only read calls.
+  maintainer's `scripts/release.sh publish`, never from a coding agent.
+  A coding agent may run `scripts/release.sh check` and
+  `scripts/release.sh publish --dry-run`, which make only read calls.
 
 ## Editing PROMPT.md
 
