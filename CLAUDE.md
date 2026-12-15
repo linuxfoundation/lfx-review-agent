@@ -40,15 +40,17 @@ listed here in full (format in `docs/documentation-check.md`). It only
 lists a declared directory, so name each page; at most 10 paths are used.
 `docs/test-checklist.md` is left out to save read budget. `docs/` itself
 is declared too, so the check still knows that unnamed pages exist. It
-costs nothing extra: the agent lists `docs/` anyway as the parent of the
-pages above. Add a new `docs/` page here when it names flags, variables,
-triggers or operations.
+needs no extra listing, since the agent lists `docs/` anyway as the parent
+of the pages below, but it uses one of the 10 paths. The agent does not
+say which paths it keeps past 10, so stay within 10 (9 are used now). Add
+a new `docs/` page here when it names flags, variables, triggers or
+operations; if that would pass 10, leave out a page that matters less.
 
+- In-repo: `docs/`
 - In-repo: `docs/index.md`, `docs/releasing.md`, `docs/onboarding.md`
 - In-repo: `docs/triggers.md`, `docs/credentials.md`
 - In-repo: `docs/documentation-check.md`, `docs/finding-metadata.md`
 - In-repo: `docs/time-source.md`
-- In-repo: `docs/`
 
 ## Remotes
 
