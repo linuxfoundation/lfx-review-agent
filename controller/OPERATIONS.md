@@ -33,25 +33,35 @@ posted before the notice. The next number is one more than the highest
 `review=N` in their `session` or `abandoned` markers, read the way Step 1.5
 reads them: anywhere outside Markdown code, escaped or not.
 
-- The next number: the claim goes on to the ownership check.
-- The highest number while every comment that carries it is a start notice:
-  a concurrent run read the same history, and the claim is superseded.
-- Any other number: the tool marks its notice `superseded`, which later runs
-  do not count. When an earlier numbered comment was created at or after
-  `started`, another run claimed or finished after the gates ran, and the
-  claim is superseded. When a start notice was updated within gate B's
-  45-minute hang limit, a review is running, and the claim is superseded.
-  Otherwise the reviewer's gates saw that history and it miscounted, so the
-  tool returns `renumber` with the next number and the reviewer claims once
-  more. The tool retries a 5xx rewrite failure once. If the rewrite still
-  fails, it adds the pending label before it returns the error. A later
-  sweep closes out the notice only when its number has no published
-  review. A notice that reuses the number of a finished review stays a
-  stale start: the PR shows a start notice for that number that never gets
-  a summary, and the run fails with the rewrite error. Replace the
-  notice's whole body by hand, as the tool would have:
-  `<!-- lfx-review-agent:superseded review=N -->` on the first line, then
-  one line saying the notice had the wrong review number.
+A start notice updated within gate B's 45-minute hang limit is a running
+review.
+
+- The next number: the claim goes on to the ownership check, unless a
+  review is running, in which case the claim is superseded.
+- The highest number while every comment that carries it is a start notice
+  and one of them is running: a concurrent run read the same history, and
+  the claim is superseded. A start notice past the hang limit does not count
+  as a concurrent run.
+- Any other number: when an earlier numbered comment was created at or
+  after `started`, or a summary was updated then, another run claimed or
+  finished after the gates ran, and the claim is superseded. When a review
+  is running, the claim is superseded. Otherwise the reviewer's gates saw
+  that history and it miscounted, so the tool returns `renumber` with the
+  next number and the reviewer claims once more.
+
+On every result except `owner`, the tool adds the pending label first and
+then rewrites its notice as `superseded`, which later runs do not count. The
+label means a sweep comes back if no run ends up owning the review, for
+example when two runs each withdraw because of the other. When the winning
+run finishes after the label goes on, it removes the label; otherwise one
+sweep finds no review due and removes it. The tool retries a 5xx rewrite
+failure once, then returns the error. A later sweep closes out a notice left
+live only when its number has no published review. A notice that reuses the
+number of a finished review stays a stale start: the PR shows a start notice
+for that number that never gets a summary, and the run fails with the
+rewrite error. Replace the notice's whole body by hand, as the tool would
+have: `<!-- lfx-review-agent:superseded review=N -->` on the first line,
+then one line saying the notice had the wrong review number.
 
 The check runs on the read after posting, so a failed read keeps its
 existing handling: the pending label, and the abandoned and stalled limits

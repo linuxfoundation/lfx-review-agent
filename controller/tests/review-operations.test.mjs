@@ -642,7 +642,7 @@ test("claim renumbers a miscounted review and accepts the next number", async ()
   supersededAs(comments[2], 1);
   assert.deepEqual(await claimNumber(call, 3), {status:"renumber", review_number:2});
   supersededAs(comments[3], 3);
-  assert.equal(labels.size, 0);
+  assert.equal(labels.has("pending"), true);
   const claim = await claimNumber(call, 2);
   assert.equal(claim.status, "owner");
   assert.equal(claim.comment_id, 5);
@@ -688,7 +688,7 @@ test("a 5xx renumber rewrite failure is retried once, then leaves the pending la
   assert.deepEqual(await claimNumber(retried.call, 1), {status:"renumber", review_number:2});
   assert.equal(attempts, 2);
   supersededAs(retried.comments[1], 1);
-  assert.equal(retried.labels.size, 0);
+  assert.equal(retried.labels.has("pending"), true);
 
   const {call, comments, labels, tools} = sandbox();
   comments.push({id:1, user, body:recap(1), created_at:earlier});
@@ -720,12 +720,50 @@ test("a claim whose number another run used after the gates is superseded", asyn
   comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:recap(2), created_at:"2026-11-30T12:00:30Z"});
   assert.deepEqual(await claimNumber(call, 2), {status:"superseded"});
   supersededAs(comments[2], 2);
-  assert.equal(labels.size, 0);
+  assert.equal(labels.has("pending"), true);
 });
 
 test("a claim that reuses a running start's number is superseded", async () => {
   const {call, comments} = sandbox();
-  comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier});
+  comments.push({id:1, user, body:recap(1), created_at:earlier},
+    {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier, updated_at:"2026-11-30T11:50:00Z"});
   assert.equal((await claimNumber(call, 2)).status, "superseded");
   assert.match(comments[2].body, /A concurrent review is already running/);
+});
+
+test("a claim with the next number is superseded while another review runs", async () => {
+  const {call, comments, labels} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier},
+    {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier, updated_at:"2026-11-30T11:50:00Z"});
+  assert.deepEqual(await claimNumber(call, 3), {status:"superseded"});
+  assert.match(comments[2].body, /A concurrent review is already running/);
+  assert.equal(labels.has("pending"), true);
+});
+
+test("a claim that reuses a hung start's number is renumbered", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier});
+  assert.deepEqual(await claimNumber(call, 2), {status:"renumber", review_number:3});
+  assert.equal((await claimNumber(call, 3)).status, "owner");
+});
+
+test("a review that finished after the gates stops a renumber", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier, updated_at:"2026-11-30T12:00:30Z"});
+  assert.deepEqual(await claimNumber(call, 1), {status:"superseded"});
+  assert.match(comments[1].body, /Another review started or finished/);
+});
+
+test("a failed withdrawal keeps the pending label", async () => {
+  for (const verdict of ["stale", "concurrent"]) {
+    const {call, comments, labels, tools} = sandbox();
+    comments.push({id:1, user, body:recap(1), created_at:earlier},
+      verdict === "stale" ? {id:2, user, body:recap(2), created_at:"2026-11-30T12:00:30Z"}
+        : {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier, updated_at:"2026-11-30T11:50:00Z"});
+    let attempts = 0;
+    tools.lfx_one_github_issues_update_comment = async () => { attempts++; throw Error("503 Service Unavailable"); };
+    await assert.rejects(claimNumber(call, 2), /503/);
+    assert.equal(attempts, 2);
+    assert.equal(labels.has("pending"), true);
+  }
 });

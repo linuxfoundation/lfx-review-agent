@@ -358,7 +358,7 @@ The label `lfx-review-agent-pending` on a pull request means a review of
 its current head may be owed. The hourly sweep (Step 0.3) finds pull
 requests by it. Label calls are best effort: a failure never stops a run,
 and Step 7 reports it. A remove that returns 404 found no label, which
-counts as success. A run superseded in Step 3.5 never touches the label.
+counts as success. A run superseded in Step 3.5 never removes the label.
 Never rename it: open pull requests carry it.
 
 - **Add** it when a webhook run stops at gate B; when a webhook run stops
@@ -366,7 +366,9 @@ Never rename it: open pull requests carry it.
   own review that carries `<!-- lfx-review-agent:review -->` (use the list
   the approval guard fetched); and in Step 3.5, once this run owns the
   review or when a comment read there fails after the start comment was
-  posted.
+  posted. The operations tool also adds it when `claim` returns
+  `superseded` or `renumber`, so a sweep comes back if no run ends up
+  owning the review.
 - **Remove** it in Step 6 after the recap is written, then call
   `lfx_one_github_pulls_get`, and add it again if `head.sha` differs from
   `head_sha` or the read fails. Removing before the check means a push

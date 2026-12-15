@@ -67,23 +67,54 @@ function markerNumber(body: string | undefined): number | undefined {
 
 // Checks review_number against the own comments posted before this run's
 // notice. The next number is one more than the highest marker number among
-// them. Reusing the highest number while every comment carrying it is a start
-// notice is a concurrent claim. Any other number is wrong. When an earlier
-// numbered comment was created at or after `started`, another run claimed or
-// finished after the gates ran. When a start notice is younger than the hang
-// limit, a review is running that gate B should have stopped for. Otherwise
-// the gates saw that history and the reviewer miscounted, so it may claim
-// again with the next number.
+// them. A start notice updated within gate B's hang limit is a running review,
+// so the claim is concurrent even with the next number. Reusing the highest
+// number while every comment carrying it is a start notice, one of them
+// running, is a concurrent claim too. Any other number is wrong. When an
+// earlier numbered comment was created, or a summary updated, at or after
+// `started`, another run claimed or finished after the gates ran. When a
+// review is running, gate B should have stopped this run. Otherwise the gates
+// saw that history and the reviewer miscounted, so it may claim again with
+// the next number.
 function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, started: string) {
   const numbered = earlier.flatMap(c => { const k = markerNumber(c.body); return k === undefined ? [] : [{c, k}]; });
   const next = Math.max(0, ...numbered.map(x => x.k)) + 1;
   const start = Date.parse(started);
-  if (n === next) return {verdict: "ok", next};
-  if (n === next - 1 && numbered.every(x => x.k !== n || commentClass(x.c) === "start")) return {verdict: "concurrent", next};
-  if (!numbered.every(x => Date.parse(x.c.created_at ?? "") < start)) return {verdict: "stale", next};
-  if (numbered.some(x => commentClass(x.c) === "start" && !(start - Date.parse(x.c.updated_at ?? x.c.created_at ?? "") > STALE_START_MS)))
+  const live = (c: z.infer<typeof commentMetadata>) => commentClass(c) === "start" &&
+    !(start - Date.parse(c.updated_at ?? c.created_at ?? "") > STALE_START_MS);
+  const running = numbered.some(x => live(x.c));
+  if (n === next) return {verdict: running ? "concurrent" : "ok", next};
+  const reused = numbered.filter(x => x.k === n);
+  if (n === next - 1 && reused.every(x => commentClass(x.c) === "start") && reused.some(x => live(x.c)))
     return {verdict: "concurrent", next};
-  return {verdict: "renumber", next};
+  if (numbered.some(x => !(Date.parse(x.c.created_at ?? "") < start) ||
+      (commentClass(x.c) === "summary" && !(Date.parse(x.c.updated_at ?? x.c.created_at ?? "") < start))))
+    return {verdict: "stale", next};
+  return {verdict: running ? "concurrent" : "renumber", next};
+}
+
+// Withdraws this run's start notice. The pending label goes on first, so a
+// sweep comes back if no run ends up owning the review, even when the rewrite
+// below fails. A 5xx rewrite failure is retried once.
+async function withdraw(task: OpsTask, issue: {owner: string; repo: string; issue_number: number}, label: "lfx-review-agent-pending",
+    comment_id: number, body: string, warnings: string[]) {
+  let labelled = true;
+  try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); }
+  catch { labelled = false; warnings.push("Pending label could not be added"); }
+  const rewrite = { owner: issue.owner, repo: issue.repo, comment_id, body };
+  let failure: string | undefined;
+  try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
+  if (failure && /\b5\d\d\b/.test(failure)) {
+    failure = undefined;
+    try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
+  }
+  if (failure) throw Error(labelled ? failure : "Withdrawing the start notice and pending label both failed");
+}
+
+// A claim result, with label warnings only when there are any.
+function claimResult(result: Record<string, unknown>, warnings: string[]) {
+  if (warnings.length) result.warnings = warnings;
+  return result;
 }
 
 // The review body and each inline comment body, with escaped markers written literally.
@@ -185,30 +216,18 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
       throw Error(message);
     }
     const number = reviewNumber(rows.filter(c => c.user?.login === login && c.id < id), input.review_number, input.started);
+    const superseded = `<!-- lfx-review-agent:superseded review=${input.review_number} -->\n`;
     if (number.verdict === "renumber") {
-      // A notice left live under the wrong number would block later runs, so
-      // retry a 5xx rewrite failure once, then leave the pending label. A sweep
-      // closes out the notice only when its number has no published review.
-      const rewrite = { ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nThis start notice had the wrong review number; review ${number.next} follows.` };
-      let failure: string | undefined;
-      try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
-      if (failure && /\b5\d\d\b/.test(failure)) {
-        failure = undefined;
-        try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
-      }
-      if (failure) {
-        try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Renumbering and pending label both failed"); }
-        throw Error(failure);
-      }
-      return { status: "renumber", review_number: number.next };
+      await withdraw(task, issue, label, id, superseded + `This start notice had the wrong review number; review ${number.next} follows.`, warnings);
+      return claimResult({ status: "renumber", review_number: number.next }, warnings);
     }
     if (number.verdict === "stale") {
-      await task.tools.lfx_one_github_issues_update_comment({ ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nAnother review started or finished while this run checked the pull request.` });
-      return { status: "superseded" };
+      await withdraw(task, issue, label, id, superseded + "Another review started or finished while this run checked the pull request.", warnings);
+      return claimResult({ status: "superseded" }, warnings);
     }
     if (number.verdict === "concurrent" || matching.some(c => c.id < id)) {
-      await task.tools.lfx_one_github_issues_update_comment({ ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nA concurrent review is already running.` });
-      return { status: "superseded" };
+      await withdraw(task, issue, label, id, superseded + "A concurrent review is already running.", warnings);
+      return claimResult({ status: "superseded" }, warnings);
     }
     try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { warnings.push("Pending label could not be added"); }
     return { status: "owner", next: "Run Step 4 before checking submission. List the rule-file locations at base_sha, read applicable rules, reconcile review comments, and check changed user-facing behavior for a documentation reminder.", comment_id: id, url: posted.html_url ?? same.find(c => c.id === id)?.html_url, warnings };
