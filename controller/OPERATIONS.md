@@ -73,3 +73,26 @@ The model sometimes writes a marker as `&lt;!-- ... --&gt;`. `submit` and
 `correct` write escaped agent markers literally in the review body and in
 each inline comment body, so later runs and the metrics collector can read
 `finding` markers. Escaped text inside Markdown code stays as it is.
+
+The metrics collector reads only literal markers, so converting quoted PR
+text would let a PR author plant findings or statuses under the
+reviewer's name. An escaped marker outside code converts only when this
+review writes it there (`preflight.ts`, `ownMarker`):
+
+- Review body, first line: `review`, `review-of` with this review's
+  number, `too-large` and `excluded`. Second line: `approval-withheld`.
+- Review body, later lines: `docs-reminder` and `finding-status` on a line
+  of their own, and `finding` at the end of a line.
+- Inline comment: one `finding` marker, as the last line, and no other
+  marker in the comment.
+- A `finding` ID is `r<N>-f<k>` for this review's `N`. A `finding-status`
+  ID belongs to an earlier review, and `superseded_by` to this review or an
+  earlier one. Severity, dimension, status, resolution and reason are
+  values from the finding-markers contract; a topic is checked by shape.
+- An ID written more than once in the review, escaped or not, converts
+  nowhere.
+
+Any other escaped marker text stays escaped. A planted marker that passes
+every check, such as a valid `r<N>-f<k>` line quoted as the last line of
+an inline comment, still converts. For that case the prompt has the
+reviewer quote marker text in a code span, without its `<!--` and `-->`.

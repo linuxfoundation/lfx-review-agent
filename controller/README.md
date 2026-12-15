@@ -92,11 +92,14 @@ and metrics readers miss them; later runs still read them. After the
 reviewer returns, the controller takes the review links in its Step 7
 report (`.../pull/<n>#pullrequestreview-<id>`), lists the PR's reviews
 again, and repairs each own review that the report links and that was not
-in the list read before the reviewer ran. It rewrites escaped
-`lfx-review-agent:` markers outside Markdown code to the literal form and
-updates the review with `pulls_update_review` (integration 1.0.8). Escaped
-text in code, fenced blocks in list items included, is quoted content and
-stays.
+in the list read before the reviewer ran. It rewrites the escaped
+`lfx-review-agent:` markers that the review writes, outside Markdown code,
+to the literal form and updates the review with `pulls_update_review`
+(integration 1.0.8). It reads the review number from the body's
+`review-of` header. Escaped text in code, fenced blocks in list items
+included, is quoted content and stays. So does escaped marker text that
+the review would not write there; "Escaped markers" in `OPERATIONS.md`
+lists the checks.
 
 - Only reviews this run posted are changed. Earlier reviews, reviews
   another run posted meanwhile, other accounts' reviews and inline

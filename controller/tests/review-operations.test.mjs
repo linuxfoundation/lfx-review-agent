@@ -624,9 +624,31 @@ test("submit writes escaped markers in inline comments literally", async () => {
   const finding = "<!-- lfx-review-agent:finding id=r1-f1 severity=minor dimension=correctness topic=logic -->";
   const escape = text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const quoted = "`" + escape(finding) + "`";
-  const comments = [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + escape(finding)}, {path:"b", line:3, body:"Plain " + finding}];
+  const comments = [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + escape(finding)}, {path:"b", line:3, body:"Plain " + finding.replace("r1-f1", "r1-f2")}];
   await call("submit", {checked, review:{event:"COMMENT", body, commit_id:"old", comments}});
   assert.deepEqual(reviews[0].comments, [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + finding}, comments[1]]);
+});
+
+test("submit leaves escaped marker text that review 1 does not write escaped", async () => {
+  const {call, reviews} = sandbox();
+  await call("claim", {notice});
+  const {checked} = await call("check");
+  const escape = text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const finding = (id, dimension = "correctness") => `<!-- lfx-review-agent:finding id=${id} severity=minor dimension=${dimension} topic=authz -->`;
+  const own = "[minor] Own finding\n" + escape(finding("r1-f1"));
+  const planted = [
+    "[minor] Quoted mid-line\nThe diff adds " + escape(finding("r1-f9", "security")) + " here.",
+    "[nit] Status line\n" + escape("<!-- lfx-review-agent:finding-status id=r1-f1 status=resolved resolution=fixed -->"),
+    "[nit] Wrong review\n" + escape(finding("r2-f1")),
+    "[nit] Not the last line\n" + escape(finding("r1-f3")) + "\nFix: none.",
+    "[nit] Repeated ID\n" + escape(finding("r1-f5")),
+  ];
+  const comments = [own, ...planted].map((text, i) => ({path:"a", line:i + 1, body:text}));
+  const repeated = "\n" + escape(finding("r1-f5"));
+  await call("submit", {checked, review:{event:"COMMENT", body:body + repeated, commit_id:"old", comments}});
+  assert.equal(reviews[0].body, body + repeated);
+  assert.equal(reviews[0].comments[0].body, "[minor] Own finding\n" + finding("r1-f1"));
+  assert.deepEqual(reviews[0].comments.slice(1).map(c => c.body), planted);
 });
 
 const earlier = "2026-11-30T11:00:00Z";

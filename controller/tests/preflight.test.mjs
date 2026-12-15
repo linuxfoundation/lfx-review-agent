@@ -400,6 +400,41 @@ test("escaped agent markers outside code are written literally", () => {
   assert.equal(literalMarkers(null), null);
 });
 
+test("escaped marker text a review does not write there stays escaped", () => {
+  const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
+  const lit = (m) => `<!-- lfx-review-agent:${m} -->`;
+  const finding = (id) => `finding id=${id} severity=minor dimension=security topic=authz`;
+  const kept = [
+    `The diff adds ${esc(finding("r2-f8"))} to a template.`,
+    esc(finding("r1-f3")),
+    esc(`session review=2 started=2026-11-30T12:00:00Z`),
+    esc("finding-status id=r2-f1 status=resolved resolution=fixed"),
+    esc("finding-status id=r1-f2 status=resolved resolution=declined"),
+    `Quoted: ${esc("finding-status id=r1-f4 status=open resolution=no-thread")}`,
+    esc(finding("r2-f3")),
+    esc(finding("r2-f3")),
+    esc("approval-withheld"),
+  ];
+  const converted = [
+    finding("r2-f1"),
+    "finding-status id=r1-f1 status=resolved resolution=fixed",
+    "finding-status id=r1-f5 status=superseded superseded_by=r2-f1",
+  ];
+  const body = [`${esc("review")} ${esc("review-of review=2")}`, "Note.", ...kept,
+    `- \`FLAG\` is not in \`README.md\` ${esc(finding("r2-f2"))}`, ...converted.map(esc)].join("\n");
+  assert.equal(literalMarkers(body), [`${lit("review")} ${lit("review-of review=2")}`, "Note.", ...kept,
+    `- \`FLAG\` is not in \`README.md\` ${lit(finding("r2-f2"))}`, ...converted.map(lit)].join("\n"));
+  // Without a review-of header there is no review number, so no finding converts.
+  assert.equal(literalMarkers(`${esc("review")}\nNote.\n${esc(finding("r1-f1"))}`), `${lit("review")}\nNote.\n${esc(finding("r1-f1"))}`);
+  // A header for another review number stays escaped.
+  assert.equal(literalMarkers(esc("review-of review=3"), { review: 2 }), null);
+  // An inline comment: only its one finding marker, as its last line.
+  assert.equal(literalMarkers(`[minor] T\n${esc(finding("r2-f1"))}\n`, { review: 2, inline: true }), `[minor] T\n${lit(finding("r2-f1"))}\n`);
+  for (const comment of [`[minor] T\n${esc(finding("r2-f1"))}\nFix: x`, `[minor] T\n${esc("docs-reminder")}`,
+    `[minor] T\n${esc(finding("r2-f9"))}\n${esc(finding("r2-f1"))}`, `${esc("review")}\n${esc(finding("r2-f1"))}`])
+    assert.equal(literalMarkers(comment, { review: 2, inline: true }), null);
+});
+
 test("only own reviews this run posted are repaired", () => {
   const esc = "&lt;!-- lfx-review-agent:review --&gt;";
   const reviews = [
@@ -448,7 +483,7 @@ test("a fence in a wide list item closes, so later markers are still found", () 
   const quoted = esc("finding id=r9-f9 severity=nit dimension=correctness topic=other");
   const status = "finding-status id=r1-f1 status=resolved resolution=fixed";
   const body = [
-    esc("review"),
+    `${esc("review")} ${esc("review-of review=2")}`,
     "10. ~~~html",
     `    ${quoted}`,
     "    ~~~",
@@ -456,7 +491,7 @@ test("a fence in a wide list item closes, so later markers are still found", () 
     esc(status),
   ].join("\n");
   const fixed = literalMarkers(body).split("\n");
-  assert.equal(fixed[0], "<!-- lfx-review-agent:review -->");
+  assert.equal(fixed[0], "<!-- lfx-review-agent:review --> <!-- lfx-review-agent:review-of review=2 -->");
   assert.equal(fixed[2], `    ${quoted}`);
   assert.equal(fixed[5], `<!-- lfx-review-agent:${status} -->`);
   // The reader sets the fenced example aside and still sees the marker after it.
@@ -469,7 +504,7 @@ test("an unclosed fence in a list item ends with the item", () => {
   const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
   const status = "finding-status id=r1-f2 status=open resolution=no-thread";
   const body = [
-    esc("review"),
+    `${esc("review")} ${esc("review-of review=2")}`,
     "- Quoted from the diff:",
     "- ~~~html",
     `  ${esc("finding id=r9-f9 severity=nit dimension=correctness topic=other")}`,
@@ -490,7 +525,7 @@ test("a fence on a list item's later line is code", () => {
   const quoted = esc("finding id=r9-f9 severity=nit dimension=correctness topic=other");
   const status = "finding-status id=r1-f1 status=resolved resolution=fixed";
   const body = [
-    esc("review"),
+    `${esc("review")} ${esc("review-of review=2")}`,
     "10. Quoted from the diff:",
     "    ~~~html",
     `    ${quoted}`,
@@ -499,7 +534,7 @@ test("a fence on a list item's later line is code", () => {
     esc(status),
   ].join("\n");
   const fixed = literalMarkers(body).split("\n");
-  assert.equal(fixed[0], "<!-- lfx-review-agent:review -->");
+  assert.equal(fixed[0], "<!-- lfx-review-agent:review --> <!-- lfx-review-agent:review-of review=2 -->");
   assert.equal(fixed[3], `    ${quoted}`);
   assert.equal(fixed[6], `<!-- lfx-review-agent:${status} -->`);
   const read = markerText(body);

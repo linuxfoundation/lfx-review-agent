@@ -4,7 +4,7 @@
 import { agent, guildServiceTool, type Task } from "@guildai/agents-sdk";
 import { endpoints, LfxOneGithubTools as github } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
-import { commentClass, literalMarkers, markerText, overSizeLimit, STALE_START_MS } from "./preflight.js";
+import { commentClass, literalMarkers, markerText, overSizeLimit, repeatedIds, STALE_START_MS } from "./preflight.js";
 import { commentMetadata, listItems, prMetadata, reviewMetadata } from "./metadata.js";
 
 const inline = z.object({ path: z.string(), body: z.string() }).passthrough();
@@ -117,10 +117,13 @@ function claimResult(result: Record<string, unknown>, warnings: string[]) {
   return result;
 }
 
-// The review body and each inline comment body, with escaped markers written literally.
-function literalReview(r: z.infer<typeof review>): z.infer<typeof review> {
-  const out = { ...r, body:literalMarkers(r.body) ?? r.body };
-  if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body) ?? c.body }));
+// The review body and each inline comment body, with the escaped markers that
+// review `n` writes there written literally. Other escaped marker text, such
+// as PR content the reviewer quoted, stays escaped.
+function literalReview(r: z.infer<typeof review>, n: number | undefined): z.infer<typeof review> {
+  const repeated = repeatedIds([r.body, ...(r.comments ?? []).map(c => c.body)]);
+  const out = { ...r, body:literalMarkers(r.body, {review:n, repeated}) ?? r.body };
+  if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body, {review:n, inline:true, repeated}) ?? c.body }));
   return out;
 }
 
@@ -179,7 +182,7 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
   const login = task.env.REVIEWER_LOGIN;
   if (!login) throw Error("REVIEWER_LOGIN is required");
   const { action, repo, pull_number } = input;
-  const payload = input.review && literalReview(input.review);
+  const payload = input.review && literalReview(input.review, input.review_number);
   const target = { owner: "linuxfoundation", repo };
   const pr = { ...target, pull_number };
   const issue = { ...target, issue_number: pull_number };
@@ -279,7 +282,7 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     }
     return { needsReview, warnings, comment_url: notice.html_url, review_url: effectiveReview.html_url };
   }
-  const originalBody = literalMarkers(original?.body) ?? original?.body;
+  const originalBody = literalMarkers(original?.body, {review:input.review_number}) ?? original?.body;
   const rawSizeBody = payload?.body.startsWith(tooLargeMarker + "\n");
   const revokeForSize = payload?.event === "REQUEST_CHANGES" && (rawSizeBody ||
     (action === "correct" && payload.body === originalBody && markerText(payload.body).split("\n")[0] === sizeReviewMarker));
