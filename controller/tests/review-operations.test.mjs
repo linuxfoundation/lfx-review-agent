@@ -632,12 +632,23 @@ const recap = n => session(n) + "\nReviewing.\n\n---\n\n<!-- lfx-review-agent:su
 const claimNumber = (call, n) => call("claim", {review_number:n, notice:notice.replace("review=1", `review=${n}`)});
 
 test("claim accepts only the next review number and posts nothing otherwise", async () => {
-  const {call, comments} = sandbox();
+  const {call, comments, labels} = sandbox();
   comments.push({id:1, user, body:recap(1), created_at:started}, {id:2, user:{login:"other"}, body:session(7)});
   await assert.rejects(claimNumber(call, 1), /review_number 1 is not the next review number; expected 2/);
   await assert.rejects(claimNumber(call, 3), /expected 2/);
   assert.equal(comments.length, 2);
+  assert.equal(labels.size, 0);
   assert.equal((await claimNumber(call, 2)).status, "owner");
+});
+
+test("a failed comment read before posting adds the pending label and posts nothing", async () => {
+  const {call, tools, comments, labels} = sandbox();
+  tools.lfx_one_github_issues_list_comments = async () => {throw Error("HTTP 502")};
+  await assert.rejects(call("claim", {notice}), /502/);
+  assert.equal(comments.length, 0);
+  assert.equal(labels.has("pending"), true);
+  tools.lfx_one_github_issues_add_labels = async () => {throw Error("unavailable")};
+  await assert.rejects(call("claim", {notice}), /Comment read and pending label both failed/);
 });
 
 test("claim counts abandoned and escaped session markers", async () => {

@@ -155,7 +155,15 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     // Allow one minute of skew between GitHub and the operations runtime.
     if (Date.parse(input.started) > Date.now() + 60_000) throw Error("Review start is in the future");
     validateNotice(input.notice, marker);
-    checkReviewNumber(await readComments(task, issue), login, input.review_number);
+    let before;
+    try { before = await readComments(task, issue); }
+    catch (error) {
+      // Nothing is posted yet; the label lets the sweep retry a failed read.
+      const message = String(error);
+      try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Comment read and pending label both failed"); }
+      throw Error(message);
+    }
+    checkReviewNumber(before, login, input.review_number);
     const posted = await task.tools.lfx_one_github_issues_create_comment({ ...issue, body: input.notice });
     if (posted.user?.login !== login) throw Error(`Unexpected start notice author: got ${posted.user?.login ?? "(missing)"}, expected ${login}`);
     let matching, same, id;
