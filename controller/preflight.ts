@@ -145,45 +145,55 @@ export function markerText(body: string | null | undefined) {
 // Marker values from specs/004-finding-metadata/contracts/finding-markers.md.
 // Topics are checked by shape only: PROMPT.md's "Finding topics" table owns
 // them, and a forged marker could name a real one anyway.
-const FINDING = new RegExp(String.raw`^finding id=(r(\d+)-f[1-9]\d*) severity=(?:blocking|minor|nit|question) ` +
+const FINDING = new RegExp(String.raw`^finding id=(r([1-9]\d*)-f[1-9]\d*) severity=(?:blocking|minor|nit|question) ` +
   String.raw`dimension=(?:correctness|security|performance|test-coverage|code-style|architecture|api-compliance|` +
   String.raw`data-privacy|data-subject-rights|data-residency|documentation) topic=[a-z0-9]+(?:-[a-z0-9]+)*$`);
-const FINDING_STATUS = new RegExp(String.raw`^finding-status id=(r(\d+)-f[1-9]\d*) status=(?:superseded superseded_by=r(\d+)-f[1-9]\d*|` +
+const FINDING_STATUS = new RegExp(String.raw`^finding-status id=(r([1-9]\d*)-f[1-9]\d*) status=(?:superseded superseded_by=r([1-9]\d*)-f[1-9]\d*|` +
   String.raw`resolved resolution=(?:fixed|code-gone|maintainer-dismissed)|(?:partial|open) resolution=(?:` +
   String.raw`(?:declined|deferred) reason=(?:incorrect|by-design|out-of-scope|ticket|not-worth-it|unspecified)|replied|no-response|no-thread))$`);
 const HEADER = /^(?:review|too-large|review-of review=(\d+)|excluded rule=[^<>\s]+)$/;
 const AGENT_MARKER = /<!--\s*lfx-review-agent:([a-z-]+)\b([^\n]*?)\s*-->/g;
 // Where an escaped marker sits: the review it belongs to (`review`, read from
 // the body's `review-of` header when not given), whether the body is an inline
-// comment, and the finding IDs written more than once in the whole review.
-export type MarkerPlace = { review?: number; inline?: boolean; repeated?: string[] };
+// comment, the finding IDs written more than once in the whole review, and the
+// IDs the review body gives a `finding-status` line (`statuses`, read from the
+// body when not given). `repair` marks the post-run repair, which converts no
+// `finding` or `finding-status` marker.
+export type MarkerPlace = { review?: number; inline?: boolean; repeated?: string[]; statuses?: string[]; repair?: boolean };
 // The `finding` and `finding-status` IDs that occur more than once, outside
 // Markdown code and escaped or not, across the bodies of one review.
 export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
   const seen: string[] = [], repeated: string[] = [];
   for (const body of bodies)
     for (const [, kind, params] of markerText(body).matchAll(AGENT_MARKER)) {
-      const id = params.match(/^ id=(r\d+-f\d+)\b/)?.[1];
+      const id = params.match(/^ id=(r[1-9]\d*-f[1-9]\d*)\b/)?.[1];
       if (!id || (kind !== "finding" && kind !== "finding-status")) continue;
       const key = `${kind} ${id}`;
       if (seen.includes(key)) repeated.push(key); else seen.push(key);
     }
   return repeated;
 }
+// The IDs that a body's `finding-status` markers name, outside Markdown code
+// and escaped or not.
+export function statusIds(body: string | null | undefined): string[] {
+  return [...markerText(body).matchAll(/<!--\s*lfx-review-agent:finding-status id=(r[1-9]\d*-f[1-9]\d*)\b/g)].map(m => m[1]);
+}
 // Whether an escaped marker is one this review writes, where it writes it: the
 // header kinds on the first line, `approval-withheld` as the second line,
 // `docs-reminder` and `finding-status` on a line of their own, and `finding`
 // at the end of a line. An inline comment carries only its `finding` marker,
-// as its last line. A finding ID must be this review's (`r<N>-f<k>`) or, for
-// an item re-posted with its earlier ID, an earlier review's; a status ID must
-// be an earlier review's. Escaped text that fails a check, such as PR
-// content the reviewer quoted outside code, stays escaped, so the metrics
-// collector does not count it.
+// as its last line. A finding ID must be this review's (`r<N>-f<k>`) or an
+// earlier review's that the review body gives a status line, as it does for an
+// item re-posted with its earlier ID; a status ID must be an earlier review's.
+// Escaped text that fails a check, such as PR content the reviewer quoted
+// outside code, stays escaped, so the metrics collector does not count it.
 function ownMarker(marker: string, at: { line: number; whole: boolean; ends: boolean; last: boolean },
-  place: MarkerPlace & { repeated: string[] }): boolean {
+  place: MarkerPlace & { repeated: string[]; statuses: string[] }): boolean {
   const n = place.review;
+  if (place.repair && /^finding(?:-status)?\b/.test(marker)) return false;
   const finding = marker.match(FINDING);
-  const ownId = !!finding && n !== undefined && Number(finding[2]) >= 1 && Number(finding[2]) <= n;
+  const ownId = !!finding && n !== undefined && (Number(finding[2]) === n ||
+    (Number(finding[2]) < n && place.statuses.includes(finding[1])));
   if (place.inline)
     return ownId && at.whole && at.last && !place.repeated.includes(`finding ${finding[1]}`);
   if (at.line === 0) {
@@ -211,6 +221,8 @@ export function literalMarkers(body: string | null | undefined, place: MarkerPla
       Number(read.split("\n")[0].match(/<!-- lfx-review-agent:review-of review=(\d+) -->/)?.[1]) || undefined),
     inline: place.inline,
     repeated: place.repeated ?? repeatedIds([body]),
+    statuses: place.statuses ?? statusIds(body),
+    repair: place.repair,
   };
   // An inline comment carries one marker; with more, none is its own.
   if (place.inline && [...read.matchAll(AGENT_MARKER)].length !== 1) return null;
@@ -262,7 +274,7 @@ export function escapedNewReviews(
 ): { id: number; body: string }[] {
   return after.flatMap((r) => {
     if (r.user?.login !== reviewerLogin || beforeIds.includes(r.id) || !postedIds.includes(r.id)) return [];
-    const body = literalMarkers(r.body);
+    const body = literalMarkers(r.body, { repair: true });
     return body ? [{ id: r.id, body }] : [];
   });
 }

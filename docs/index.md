@@ -80,8 +80,10 @@ flowchart LR
    the change and writes the findings, verdict and recap. The operations agent
    rechecks GitHub, submits the formal review, and appends the recap to the
    winning start comment.
-6. The controller then repairs any HTML-escaped markers in the review
-   that run posted.
+6. The controller then repairs HTML-escaped workflow markers, other than
+   finding markers, in the review that run posted. It converts only
+   markers the review writes; see "Escaped markers" in
+   `controller/OPERATIONS.md`.
 
 A push normally starts a follow-up review. When the pull request has no
 review from the agent yet and was opened or last marked ready in the last

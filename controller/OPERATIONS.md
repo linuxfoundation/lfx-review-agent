@@ -86,14 +86,26 @@ review writes it there (`preflight.ts`, `ownMarker`):
 - Inline comment: one `finding` marker, as the last line, and no other
   marker in the comment.
 - A `finding` ID is `r<N>-f<k>` for this review's `N`, or an earlier
-  review's ID on an item re-posted with it. A `finding-status` ID belongs
-  to an earlier review, and `superseded_by` to this review or an earlier
-  one. Severity, dimension, status, resolution and reason are
-  values from the finding-markers contract; a topic is checked by shape.
+  review's ID that the review body gives a `finding-status` line. A
+  follow-up writes a status line for every earlier ID, so this accepts an
+  item re-posted with its earlier ID. The tool does not check that the
+  earlier ID was ever posted: it has no list of earlier inline comments.
+  A `finding-status` ID belongs to an earlier review, and `superseded_by`
+  to this review or an earlier one. `N` and `k` have no leading zero.
+  Severity, dimension, status, resolution and reason are values from the
+  finding-markers contract; a topic is checked by shape.
 - An ID written more than once in the review, escaped or not, converts
   nowhere.
 
 Any other escaped marker text stays escaped. A planted marker that passes
-every check, such as a valid `r<N>-f<k>` line quoted as the last line of
-an inline comment, still converts. For that case the prompt has the
-reviewer quote marker text in a code span, without its `<!--` and `-->`.
+every check still converts: a valid `r<N>-f<k>` line for this review
+quoted as the last line of an inline comment, or an earlier ID quoted
+together with a matching status line in the body. For that case the prompt
+has the reviewer quote marker text in a code span, without its `<!--` and
+`-->`.
+
+The controller's post-run repair (`controller/README.md`, "Escaped marker
+repair") uses the same checks on the review body, but converts no `finding`
+or `finding-status` marker: it sees only the body, so it cannot tell an ID
+that an inline comment repeats. `submit` and `correct` have already
+converted those.

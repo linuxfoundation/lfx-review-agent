@@ -4,7 +4,7 @@
 import { agent, guildServiceTool, type Task } from "@guildai/agents-sdk";
 import { endpoints, LfxOneGithubTools as github } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
-import { commentClass, literalMarkers, markerText, overSizeLimit, repeatedIds, STALE_START_MS } from "./preflight.js";
+import { commentClass, literalMarkers, markerText, overSizeLimit, repeatedIds, STALE_START_MS, statusIds } from "./preflight.js";
 import { commentMetadata, listItems, prMetadata, reviewMetadata } from "./metadata.js";
 
 const inline = z.object({ path: z.string(), body: z.string() }).passthrough();
@@ -122,8 +122,9 @@ function claimResult(result: Record<string, unknown>, warnings: string[]) {
 // as PR content the reviewer quoted, stays escaped.
 function literalReview(r: z.infer<typeof review>, n: number | undefined): z.infer<typeof review> {
   const repeated = repeatedIds([r.body, ...(r.comments ?? []).map(c => c.body)]);
-  const out = { ...r, body:literalMarkers(r.body, {review:n, repeated}) ?? r.body };
-  if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body, {review:n, inline:true, repeated}) ?? c.body }));
+  const statuses = statusIds(r.body);
+  const out = { ...r, body:literalMarkers(r.body, {review:n, repeated, statuses}) ?? r.body };
+  if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body, {review:n, inline:true, repeated, statuses}) ?? c.body }));
   return out;
 }
 

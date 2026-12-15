@@ -430,8 +430,21 @@ test("escaped marker text a review does not write there stays escaped", () => {
   assert.equal(literalMarkers(esc("review-of review=3"), { review: 2 }), null);
   // An inline comment: only its one finding marker, as its last line.
   assert.equal(literalMarkers(`[minor] T\n${esc(finding("r2-f1"))}\n`, { review: 2, inline: true }), `[minor] T\n${lit(finding("r2-f1"))}\n`);
-  // A finding re-posted with an earlier review's ID converts too.
-  assert.equal(literalMarkers(`[minor] T\n${esc(finding("r1-f3"))}`, { review: 2, inline: true }), `[minor] T\n${lit(finding("r1-f3"))}`);
+  // A finding re-posted with an earlier review's ID converts when the review
+  // body gives that ID a status line, as every follow-up does.
+  assert.equal(literalMarkers(`[minor] T\n${esc(finding("r1-f3"))}`, { review: 2, inline: true, statuses: ["r1-f3"] }),
+    `[minor] T\n${lit(finding("r1-f3"))}`);
+  // An earlier ID with no status line, review 0, a leading zero or a later
+  // review stays escaped.
+  for (const id of ["r1-f3", "r0-f1", "r01-f3", "r3-f1"])
+    assert.equal(literalMarkers(`[minor] T\n${esc(finding(id))}`, { review: 2, inline: true, statuses: ["r1-f4"] }), null);
+  const header = `${esc("review")} ${esc("review-of review=2")}`;
+  const status = esc("finding-status id=r1-f3 status=open resolution=no-thread");
+  assert.equal(literalMarkers([header, "Note.", `- Item ${esc(finding("r1-f3"))}`, status].join("\n")),
+    [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${lit(finding("r1-f3"))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
+  for (const id of ["r1-f5", "r0-f1", "r01-f3"])
+    assert.equal(literalMarkers([header, "Note.", `- Item ${esc(finding(id))}`, status].join("\n")),
+      [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${esc(finding(id))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
   for (const comment of [`[minor] T\n${esc(finding("r2-f1"))}\nFix: x`, `[minor] T\n${esc("docs-reminder")}`,
     `[minor] T\n${esc(finding("r2-f9"))}\n${esc(finding("r2-f1"))}`, `${esc("review")}\n${esc(finding("r2-f1"))}`])
     assert.equal(literalMarkers(comment, { review: 2, inline: true }), null);
@@ -448,6 +461,17 @@ test("only own reviews this run posted are repaired", () => {
   ];
   assert.deepEqual(escapedNewReviews(reviews, [1, 2], [1, 3, 4]), [
     { id: 4, body: "<!-- lfx-review-agent:review -->" },
+  ]);
+});
+
+test("the post-run repair converts no finding or status marker", () => {
+  const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
+  const lit = (m) => `<!-- lfx-review-agent:${m} -->`;
+  const finding = esc("finding id=r2-f1 severity=minor dimension=security topic=authz");
+  const status = esc("finding-status id=r1-f1 status=resolved resolution=fixed");
+  const body = [`${esc("review")} ${esc("review-of review=2")}`, "Note.", `- Item ${finding}`, status].join("\n");
+  assert.deepEqual(escapedNewReviews([{ id: 4, state: "COMMENTED", body, user: { login } }], [], [4]), [
+    { id: 4, body: [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${finding}`, status].join("\n") },
   ]);
 });
 
