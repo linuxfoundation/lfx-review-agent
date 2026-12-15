@@ -114,8 +114,13 @@ together with a matching status line in the body. For that case the prompt
 has the reviewer quote marker text in a code span, without its `<!--` and
 `-->`.
 
+`correct` sends no inline comments, so it cannot tell an ID that the
+original review's inline comments repeat either. It converts a `finding` or
+`finding-status` marker only when the posted review it corrects already
+carries the same marker literally, that is, when `submit` converted it.
+A marker that stayed escaped at `submit` stays escaped in the correction.
+
 The controller's post-run repair (`controller/README.md`, "Escaped marker
 repair") uses the same checks on the review body, but converts no `finding`
 or `finding-status` marker: it sees only the body, so it cannot tell an ID
-that an inline comment repeats. `submit` and `correct` have already
-converted those.
+that an inline comment repeats. `submit` has already converted those.

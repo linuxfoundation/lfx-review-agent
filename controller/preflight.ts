@@ -56,7 +56,7 @@ const marker = "<!-- lfx-review-agent:review -->";
 const MAX_DIFF_LINES = 20000;
 const MAX_FILES = 300;
 const MAX_REVIEW_COMMENTS = 150;
-const MAX_REVIEWS = 10;
+export const MAX_REVIEWS = 10;
 export const STALE_START_MS = 45 * 60000;
 const COOLDOWN_MS = 5 * 60000;
 const FIRST_REVIEW_WINDOW_DAYS = 7;
@@ -158,8 +158,10 @@ const AGENT_MARKER = /<!--\s*lfx-review-agent:([a-z-]+)\b([^\n]*?)\s*-->/g;
 // comment, the finding IDs written more than once in the whole review, and the
 // IDs the review body gives a `finding-status` line (`statuses`, read from the
 // body when not given). `repair` marks the post-run repair, which converts no
-// `finding` or `finding-status` marker.
-export type MarkerPlace = { review?: number; inline?: boolean; repeated?: string[]; statuses?: string[]; repair?: boolean };
+// `finding` or `finding-status` marker. `posted`, for a correction, lists the
+// `finding` and `finding-status` markers the posted review already carries
+// literally; only those convert.
+export type MarkerPlace = { review?: number; inline?: boolean; repeated?: string[]; statuses?: string[]; repair?: boolean; posted?: string[] };
 // The `finding` and `finding-status` IDs that occur more than once, outside
 // Markdown code and escaped or not, across the bodies of one review.
 export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
@@ -172,6 +174,13 @@ export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
       if (seen.includes(key)) repeated.push(key); else seen.push(key);
     }
   return repeated;
+}
+// The `finding` and `finding-status` markers a body carries literally, outside
+// Markdown code, as `ownMarker` sees them (`finding id=...`).
+export function postedMarkers(body: string | null | undefined): string[] {
+  const code = codeLines(body ?? "");
+  const text = (body ?? "").split("\n").filter((_, i) => !code[i]).join("\n").replace(new RegExp(INLINE_SPAN, "g"), " ");
+  return [...text.matchAll(AGENT_MARKER)].filter(m => m[1] === "finding" || m[1] === "finding-status").map(m => (m[1] + m[2]).trim());
 }
 // The IDs that a body's `finding-status` markers name, outside Markdown code
 // and escaped or not.
@@ -190,7 +199,7 @@ export function statusIds(body: string | null | undefined): string[] {
 function ownMarker(marker: string, at: { line: number; whole: boolean; ends: boolean; last: boolean },
   place: MarkerPlace & { repeated: string[]; statuses: string[] }): boolean {
   const n = place.review;
-  if (place.repair && /^finding(?:-status)?\b/.test(marker)) return false;
+  if ((place.repair || place.posted) && /^finding(?:-status)?\b/.test(marker) && !place.posted?.includes(marker)) return false;
   const finding = marker.match(FINDING);
   const ownId = !!finding && n !== undefined && (Number(finding[2]) === n ||
     (Number(finding[2]) < n && place.statuses.includes(finding[1])));
@@ -223,6 +232,7 @@ export function literalMarkers(body: string | null | undefined, place: MarkerPla
     repeated: place.repeated ?? repeatedIds([body]),
     statuses: place.statuses ?? statusIds(body),
     repair: place.repair,
+    posted: place.posted,
   };
   // An inline comment carries one marker; with more, none is its own.
   if (place.inline && [...read.matchAll(AGENT_MARKER)].length !== 1) return null;

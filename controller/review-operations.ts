@@ -4,7 +4,7 @@
 import { agent, guildServiceTool, type Task } from "@guildai/agents-sdk";
 import { endpoints, LfxOneGithubTools as github } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
-import { commentClass, literalMarkers, markerText, overSizeLimit, repeatedIds, STALE_START_MS, statusIds } from "./preflight.js";
+import { commentClass, literalMarkers, markerText, MAX_REVIEWS, overSizeLimit, postedMarkers, repeatedIds, STALE_START_MS, statusIds } from "./preflight.js";
 import { commentMetadata, listItems, prMetadata, reviewMetadata } from "./metadata.js";
 
 const inline = z.object({ path: z.string(), body: z.string() }).passthrough();
@@ -220,7 +220,7 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
   const login = task.env.REVIEWER_LOGIN;
   if (!login) throw Error("REVIEWER_LOGIN is required");
   const { action, repo, pull_number } = input;
-  const payload = input.review && literalReview(input.review, input.review_number);
+  let payload = input.review && literalReview(input.review, input.review_number);
   const target = { owner: "linuxfoundation", repo };
   const pr = { ...target, pull_number };
   const issue = { ...target, issue_number: pull_number };
@@ -271,8 +271,8 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
         throw Error(message);
       }
     }
-    if (attempts >= 10) {
-      await withdraw(task, issue, undefined, id, superseded + "This pull request already had 10 auto-reviews, the maximum for this automation. Further review should be manual.", warnings);
+    if (attempts >= MAX_REVIEWS) {
+      await withdraw(task, issue, undefined, id, superseded + `This pull request already had ${MAX_REVIEWS} auto-reviews, the maximum for this automation. Further review should be manual.`, warnings);
       try { await task.tools.lfx_one_github_issues_remove_label({ ...issue, name: label }); }
       catch (error) { if (!/\b404\b/.test(String(error))) warnings.push("Pending label removal failed"); }
       return claimResult({ status: "capped" }, warnings);
@@ -339,7 +339,13 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     }
     return { needsReview, warnings, comment_url: notice.html_url, review_url: effectiveReview.html_url };
   }
-  const originalBody = literalMarkers(original?.body, {review:input.review_number}) ?? original?.body;
+  // A correction converts only the finding markers the posted review already
+  // carries literally. `correct` sends no inline comments, so the repeated-ID
+  // check that kept a quoted marker escaped at submit cannot see them again.
+  const literal = postedMarkers(original?.body);
+  if (action === "correct" && input.review)
+    payload = { ...input.review, body: literalMarkers(input.review.body, {review:input.review_number, posted:literal}) ?? input.review.body };
+  const originalBody = literalMarkers(original?.body, {review:input.review_number, posted:literal}) ?? original?.body;
   const rawSizeBody = payload?.body.startsWith(tooLargeMarker + "\n");
   const revokeForSize = payload?.event === "REQUEST_CHANGES" && (rawSizeBody ||
     (action === "correct" && payload.body === originalBody && markerText(payload.body).split("\n")[0] === sizeReviewMarker));

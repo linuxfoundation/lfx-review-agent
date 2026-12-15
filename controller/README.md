@@ -99,8 +99,8 @@ to the literal form and updates the review with `pulls_update_review`
 `review-of` header. Escaped text in code, fenced blocks in list items
 included, is quoted content and stays. So does escaped marker text that
 the review would not write there, and every `finding` and `finding-status`
-marker, which `submit` and `correct` convert with the inline comments in
-view; "Escaped markers" in `OPERATIONS.md` lists the checks.
+marker, which `submit` converts with the inline comments in view;
+"Escaped markers" in `OPERATIONS.md` lists the checks.
 
 - Only reviews this run posted are changed. Earlier reviews, reviews
   another run posted meanwhile, other accounts' reviews and inline
