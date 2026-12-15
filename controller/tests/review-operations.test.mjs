@@ -147,10 +147,7 @@ test("claim stops on an unexpected identity or when the reread and recovery labe
   await assert.rejects(call("claim", {notice}), /author/);
   assert.equal(labels.size, 0);
   tools.lfx_one_github_issues_create_comment = post;
-  const list = tools.lfx_one_github_issues_list_comments;
-  let posted = false;
-  tools.lfx_one_github_issues_create_comment = async args => { posted = true; return post(args); };
-  tools.lfx_one_github_issues_list_comments = async args => { if (posted) throw Error("unavailable"); return list(args); };
+  tools.lfx_one_github_issues_list_comments = async () => {throw Error("unavailable")};
   tools.lfx_one_github_issues_add_labels = async () => {throw Error("unavailable")};
   await assert.rejects(call("claim", {notice}), /both failed/);
 });
@@ -627,50 +624,45 @@ test("submit writes escaped markers in inline comments literally", async () => {
   assert.deepEqual(reviews[0].comments, [{path:"a", line:2, body:"**Off by one**\n" + quoted + "\n" + finding}, comments[1]]);
 });
 
-const session = (n, start = started) => `<!-- lfx-review-agent:session review=${n} started=${start} -->`;
+const earlier = "2026-11-30T11:00:00Z";
+const session = n => `<!-- lfx-review-agent:session review=${n} started=${earlier} -->`;
 const recap = n => session(n) + "\nReviewing.\n\n---\n\n<!-- lfx-review-agent:summary -->\nDone.";
 const claimNumber = (call, n) => call("claim", {review_number:n, notice:notice.replace("review=1", `review=${n}`)});
+const supersededAs = (comment, n) => assert.match(comment.body, new RegExp(`^<!-- lfx-review-agent:superseded review=${n} -->\n`));
 
-test("claim accepts only the next review number and posts nothing otherwise", async () => {
+test("claim renumbers a miscounted review and accepts the next number", async () => {
   const {call, comments, labels} = sandbox();
-  comments.push({id:1, user, body:recap(1), created_at:started}, {id:2, user:{login:"other"}, body:session(7)});
-  await assert.rejects(claimNumber(call, 1), /review_number 1 is not the next review number \(2\); the comments changed after the gates ran, so stop/);
-  await assert.rejects(claimNumber(call, 3), /review_number 3 is too high; retry claim once with review_number 2/);
-  assert.equal(comments.length, 2);
+  comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user:{login:"other"}, body:session(7), created_at:earlier});
+  assert.deepEqual(await claimNumber(call, 1), {status:"renumber", review_number:2});
+  supersededAs(comments[2], 1);
+  assert.deepEqual(await claimNumber(call, 3), {status:"renumber", review_number:2});
+  supersededAs(comments[3], 3);
   assert.equal(labels.size, 0);
-  assert.equal((await claimNumber(call, 2)).status, "owner");
-});
-
-test("a failed comment read before posting adds the pending label and posts nothing", async () => {
-  const {call, tools, comments, labels} = sandbox();
-  tools.lfx_one_github_issues_list_comments = async () => {throw Error("HTTP 502")};
-  await assert.rejects(call("claim", {notice}), /502/);
-  assert.equal(comments.length, 0);
-  assert.equal(labels.has("pending"), true);
-  tools.lfx_one_github_issues_add_labels = async () => {throw Error("unavailable")};
-  await assert.rejects(call("claim", {notice}), /HTTP 502; the pending label could not be added either/);
+  const claim = await claimNumber(call, 2);
+  assert.equal(claim.status, "owner");
+  assert.equal(claim.comment_id, 5);
 });
 
 test("claim counts abandoned and escaped session markers", async () => {
   const {call, comments} = sandbox();
   const escaped = recap(1).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  comments.push({id:1, user, body:escaped}, {id:2, user, body:`<!-- lfx-review-agent:abandoned review=2 started=${started} -->\nThat review did not finish.`});
-  await assert.rejects(claimNumber(call, 2), /not the next review number \(3\)/);
+  comments.push({id:1, user, body:escaped, created_at:earlier},
+    {id:2, user, body:`<!-- lfx-review-agent:abandoned review=2 started=${earlier} -->\nThat review did not finish.`, created_at:earlier});
+  assert.deepEqual(await claimNumber(call, 2), {status:"renumber", review_number:3});
   assert.equal((await claimNumber(call, 3)).status, "owner");
+});
+
+test("a claim whose number another run used after the gates is superseded", async () => {
+  const {call, comments, labels} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:recap(2), created_at:"2026-11-30T12:00:30Z"});
+  assert.deepEqual(await claimNumber(call, 2), {status:"superseded"});
+  supersededAs(comments[2], 2);
+  assert.equal(labels.size, 0);
 });
 
 test("a claim that reuses a running start's number is superseded", async () => {
   const {call, comments} = sandbox();
-  comments.push({id:1, user, body:recap(1)}, {id:2, user, body:session(2) + "\nReviewing."});
+  comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:session(2) + "\nReviewing.", created_at:earlier});
   assert.equal((await claimNumber(call, 2)).status, "superseded");
-  assert.match(comments[2].body, /^<!-- lfx-review-agent:superseded review=2 -->/);
-});
-
-test("a projected comment list missing items before posting adds no pending label", async () => {
-  const {call, tools, comments, labels} = sandbox();
-  comments.push({id:1, user, body:recap(1)});
-  project(tools, 1);
-  await assert.rejects(claimNumber(call, 2), /issues_list_comments returned a projected list with 0 of 1 items/);
-  assert.equal(comments.length, 1);
-  assert.equal(labels.size, 0);
+  assert.match(comments[2].body, /A concurrent review is already running/);
 });

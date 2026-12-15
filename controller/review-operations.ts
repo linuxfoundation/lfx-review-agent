@@ -58,21 +58,28 @@ function sessionStart(body: string | undefined, prefix: string): string | undefi
   if (timestamp.safeParse(start).success) return start;
 }
 
-// The next number is one more than the highest own session or abandoned
-// marker. A run may reuse the highest number while every comment carrying it
-// is still a start notice: a concurrent run read the same history, and the
-// ownership check supersedes the later notice. History only adds numbers, so
-// a number that is too high is a miscount and may be retried; a lower one can
-// mean another run claimed or finished after this run's gates, so it stops.
-function checkReviewNumber(rows: z.infer<typeof commentMetadata>[], login: string, n: number) {
-  const numbered = rows.filter(c => c.user?.login === login).map(c => ({c,
-    numbers:[...markerText(c.body).matchAll(/<!-- lfx-review-agent:(?:session|abandoned) review=(\d+) started=\S+ -->/g)].map(m => Number(m[1]))}));
-  const highest = Math.max(0, ...numbered.flatMap(x => x.numbers));
-  const concurrent = n === highest && numbered.every(x => !x.numbers.includes(n) || commentClass(x.c) === "start");
-  if (n > highest + 1)
-    throw Error(`review_number ${n} is too high; retry claim once with review_number ${highest + 1}`);
-  if (n !== highest + 1 && !concurrent)
-    throw Error(`review_number ${n} is not the next review number (${highest + 1}); the comments changed after the gates ran, so stop`);
+// The review number in a canonical first-line session or abandoned marker, as
+// sessionStart reads it; a quoted or malformed header carries none.
+function headerNumber(body: string | undefined): number | undefined {
+  const line = (body ?? "").split("\n", 1)[0].replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+  const m = /^<!-- lfx-review-agent:(?:session|abandoned) review=(\d+) started=(\S+) -->$/.exec(line);
+  if (m && timestamp.safeParse(m[2]).success) return Number(m[1]);
+}
+
+// Checks review_number against the own comments posted before this run's
+// notice. The next number is one more than the highest header number among
+// them. Reusing the highest number while every comment carrying it is a start
+// notice is a concurrent claim. Any other number is wrong: when every earlier
+// comment at or above it predates `started`, the gates saw that history and
+// the reviewer miscounted, so it may claim again with the next number;
+// otherwise another run claimed or finished after the gates ran.
+function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, started: string) {
+  const numbered = earlier.flatMap(c => { const k = headerNumber(c.body); return k === undefined ? [] : [{c, k}]; });
+  const next = Math.max(0, ...numbered.map(x => x.k)) + 1;
+  if (n === next) return {verdict: "ok", next};
+  if (n === next - 1 && numbered.every(x => x.k !== n || commentClass(x.c) === "start")) return {verdict: "concurrent", next};
+  const seen = numbered.filter(x => x.k >= n).every(x => Date.parse(x.c.created_at ?? "") < Date.parse(started));
+  return {verdict: seen ? "renumber" : "stale", next};
 }
 
 // The review body and each inline comment body, with escaped markers written literally.
@@ -159,25 +166,11 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     // Allow one minute of skew between GitHub and the operations runtime.
     if (Date.parse(input.started) > Date.now() + 60_000) throw Error("Review start is in the future");
     validateNotice(input.notice, marker);
-    let before;
-    try { before = await readComments(task, issue); }
-    catch (error) {
-      // Nothing is posted yet; the label lets the sweep retry a failed read.
-      // A projected list missing items fails the same way on every run, so it
-      // gets no label: the PR waits for its next push instead of looping the sweep.
-      const message = String(error);
-      if (!message.includes("returned a projected list")) {
-        try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); }
-        catch { throw Error(`${message}; the pending label could not be added either`); }
-      }
-      throw Error(message);
-    }
-    checkReviewNumber(before, login, input.review_number);
     const posted = await task.tools.lfx_one_github_issues_create_comment({ ...issue, body: input.notice });
     if (posted.user?.login !== login) throw Error(`Unexpected start notice author: got ${posted.user?.login ?? "(missing)"}, expected ${login}`);
-    let matching, same, id;
+    let rows, matching, same, id;
     try {
-      const rows = await readComments(task, issue);
+      rows = await readComments(task, issue);
       matching = rows.filter(c => c.user?.login === login && sessionStart(c.body, prefix) !== undefined);
       same = matching.filter(c => sessionStart(c.body, prefix) === input.started);
       id = posted.id ?? (same.length === 1 ? same[0].id : undefined);
@@ -187,7 +180,14 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
       try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Ownership check and pending label both failed"); }
       throw Error(message);
     }
-    if (matching.some(c => c.id < id)) {
+    const number = reviewNumber(rows.filter(c => c.user?.login === login && c.id < id), input.review_number, input.started);
+    if (number.verdict === "renumber" || number.verdict === "stale") {
+      const reason = number.verdict === "renumber" ? `This start notice had the wrong review number; review ${number.next} follows.`
+        : "Another review started or finished while this run checked the pull request.";
+      await task.tools.lfx_one_github_issues_update_comment({ ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\n${reason}` });
+      return number.verdict === "renumber" ? { status: "renumber", review_number: number.next } : { status: "superseded" };
+    }
+    if (number.verdict === "concurrent" || matching.some(c => c.id < id)) {
       await task.tools.lfx_one_github_issues_update_comment({ ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nA concurrent review is already running.` });
       return { status: "superseded" };
     }

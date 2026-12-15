@@ -27,23 +27,25 @@ would be written back.
 
 ## Claim numbering
 
-Before `claim` posts the start notice, it reads the PR's comments and checks
-`review_number`. The next number is one more than the highest `review=N` in
-the reviewer's own `session` and `abandoned` markers, escaped or not. A claim
-may also reuse the highest number while every comment that carries it is
-still a start notice: a concurrent run read the same history, and the
-ownership check after posting supersedes the later notice. Any other number
-fails, and nothing is posted. A number that is too high is a miscount, since
-history only adds numbers: the error gives the next number, and the reviewer
-retries once with it. A lower number can mean another run claimed or
-finished after this run's gates, so the error tells the reviewer to stop.
+After `claim` posts the start notice, it rereads the PR's comments to settle
+ownership, and checks `review_number` against the reviewer's own comments
+posted before the notice. The next number is one more than the highest
+`review=N` in their first-line `session` or `abandoned` markers, escaped or
+not.
 
-When the read itself fails, `claim` adds the pending label so the sweep
-retries, as it does when the read after posting fails. A projected list
-missing items fails the same way on every run, so it gets no label and the
-PR waits for its next push. This read is separate
-from the ownership reread, because a notice with a wrong number would
-otherwise be on the PR before the check, where later runs count from it.
+- The next number: the claim goes on to the ownership check.
+- The highest number while every comment that carries it is a start notice:
+  a concurrent run read the same history, and the claim is superseded.
+- Any other number: the tool marks its notice `superseded`, which later runs
+  do not count. When every earlier comment at or above the number was
+  created before `started`, the reviewer's gates saw that history and it
+  miscounted, so the tool returns `renumber` with the next number and the
+  reviewer claims once more. Otherwise another run claimed or finished
+  after the gates ran, and the claim is superseded.
+
+The check runs on the read after posting, so a failed read keeps its
+existing handling: the pending label, and the abandoned and stalled limits
+that bound retries.
 
 ## Escaped markers
 
