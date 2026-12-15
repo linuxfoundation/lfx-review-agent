@@ -356,22 +356,27 @@ test("claim rejects embedded workflow state before posting the start notice", as
   assert.equal(labels.size, 0);
 });
 
-test("only a canonical session header can supersede a claimant or own its finish", async () => {
-  const {call, comments} = sandbox();
+test("quoted session headers count toward the number but never own a finish", async () => {
   const header = notice.split("\n")[0];
   const encoded = header.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  for (const text of ["Quoted below\n" + header, "~~~\nexample\n~~~\n" + encoded,
-    "Quote: " + header, header + " (example)", header.replace(started, "yesterday")]) {
-    comments.push({id:comments.length + 1, user, body:text});
+  const quotes = ["Quoted below\n" + header, "~~~\nexample\n~~~\n" + encoded,
+    "Quote: " + header, header + " (example)", header.replace(started, "yesterday")];
+  for (const text of quotes) {
+    const counted = sandbox();
+    counted.comments.push({id:1, user, body:text, created_at:started, updated_at:started});
+    assert.equal((await counted.call("claim", {notice})).status, "superseded");
   }
-  const earlier = structuredClone(comments);
+
+  const {call, comments} = sandbox();
   const claim = await call("claim", {notice});
   assert.equal(claim.status, "owner");
+  for (const text of quotes) comments.push({id:comments.length + 1, user, body:text});
+  const before = structuredClone(comments);
   const run = {comment_id:claim.comment_id};
   await call("submit", {...run, checked:(await call("check", run)).checked, review:{event:"COMMENT", body, commit_id:"old"}});
   await call("finish", {...run, recap:"Ready for human review."});
-  assert.deepEqual(comments.slice(0, -1), earlier);
-  assert.ok(comments.at(-1).body.endsWith("Ready for human review."));
+  assert.deepEqual(comments.slice(1), before.slice(1));
+  assert.ok(comments[0].body.endsWith("Ready for human review."));
 
   const racing = sandbox();
   racing.comments.push({id:1, user, body:encoded.replace(started, "2026-11-30T11:59:00Z")});
@@ -650,6 +655,42 @@ test("claim counts abandoned and escaped session markers", async () => {
     {id:2, user, body:`<!-- lfx-review-agent:abandoned review=2 started=${earlier} -->\nThat review did not finish.`, created_at:earlier});
   assert.deepEqual(await claimNumber(call, 2), {status:"renumber", review_number:3});
   assert.equal((await claimNumber(call, 3)).status, "owner");
+});
+
+test("claim counts markers the way Step 1.5 does", async () => {
+  const {call, comments} = sandbox();
+  const legacy = recap(2).replace(earlier, "2026-11-30T11:00:00+00:00");
+  comments.push({id:1, user, body:"Quoted\n" + recap(1), created_at:earlier}, {id:2, user, body:legacy, created_at:earlier},
+    {id:3, user, body:"```\n" + session(9) + "\n```", created_at:earlier});
+  assert.deepEqual(await claimNumber(call, 1), {status:"renumber", review_number:3});
+  assert.equal((await claimNumber(call, 3)).status, "owner");
+});
+
+test("a miscount never claims past a running start", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier},
+    {id:2, user, body:session(3) + "\nReviewing.", created_at:earlier, updated_at:"2026-11-30T11:20:00Z"});
+  assert.equal((await claimNumber(call, 2)).status, "superseded");
+  assert.match(comments[2].body, /A concurrent review is already running/);
+
+  const hung = sandbox();
+  hung.comments.push({id:1, user, body:recap(1), created_at:earlier},
+    {id:2, user, body:session(3) + "\nReviewing.", created_at:earlier, updated_at:"2026-11-30T11:10:00Z"});
+  assert.deepEqual(await claimNumber(hung.call, 2), {status:"renumber", review_number:4});
+});
+
+test("a failed renumber rewrite leaves the pending label", async () => {
+  const {call, comments, labels, tools} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier});
+  tools.lfx_one_github_issues_update_comment = async () => { throw Error("502 Bad Gateway"); };
+  await assert.rejects(claimNumber(call, 3), /502/);
+  assert.equal(labels.has("pending"), true);
+
+  const both = sandbox();
+  both.comments.push({id:1, user, body:recap(1), created_at:earlier});
+  both.tools.lfx_one_github_issues_update_comment = async () => { throw Error("502 Bad Gateway"); };
+  both.tools.lfx_one_github_issues_add_labels = async () => { throw Error("502 Bad Gateway"); };
+  await assert.rejects(claimNumber(both.call, 3), /both failed/);
 });
 
 test("a claim whose number another run used after the gates is superseded", async () => {

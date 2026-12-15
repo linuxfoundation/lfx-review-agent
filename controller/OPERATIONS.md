@@ -30,18 +30,22 @@ would be written back.
 After `claim` posts the start notice, it rereads the PR's comments to settle
 ownership, and checks `review_number` against the reviewer's own comments
 posted before the notice. The next number is one more than the highest
-`review=N` in their first-line `session` or `abandoned` markers, escaped or
-not.
+`review=N` in their `session` or `abandoned` markers, read the way Step 1.5
+reads them: anywhere outside Markdown code, escaped or not.
 
 - The next number: the claim goes on to the ownership check.
 - The highest number while every comment that carries it is a start notice:
   a concurrent run read the same history, and the claim is superseded.
 - Any other number: the tool marks its notice `superseded`, which later runs
-  do not count. When every earlier comment at or above the number was
-  created before `started`, the reviewer's gates saw that history and it
-  miscounted, so the tool returns `renumber` with the next number and the
-  reviewer claims once more. Otherwise another run claimed or finished
-  after the gates ran, and the claim is superseded.
+  do not count. When an earlier numbered comment was created at or after
+  `started`, another run claimed or finished after the gates ran, and the
+  claim is superseded. When a start notice was updated within gate B's
+  45-minute hang limit, a review is running, and the claim is superseded.
+  Otherwise the reviewer's gates saw that history and it miscounted, so the
+  tool returns `renumber` with the next number and the reviewer claims once
+  more. If rewriting the notice fails on this path, the tool adds the
+  pending label before it returns the error, so a later sweep closes out
+  the wrong-numbered notice.
 
 The check runs on the read after posting, so a failed read keeps its
 existing handling: the pending label, and the abandoned and stalled limits
