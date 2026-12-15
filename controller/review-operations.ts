@@ -61,14 +61,18 @@ function sessionStart(body: string | undefined, prefix: string): string | undefi
 // The next number is one more than the highest own session or abandoned
 // marker. A run may reuse the highest number while every comment carrying it
 // is still a start notice: a concurrent run read the same history, and the
-// ownership check supersedes the later notice.
+// ownership check supersedes the later notice. History only adds numbers, so
+// a number that is too high is a miscount and may be retried; a lower one can
+// mean another run claimed or finished after this run's gates, so it stops.
 function checkReviewNumber(rows: z.infer<typeof commentMetadata>[], login: string, n: number) {
   const numbered = rows.filter(c => c.user?.login === login).map(c => ({c,
     numbers:[...markerText(c.body).matchAll(/<!-- lfx-review-agent:(?:session|abandoned) review=(\d+) started=\S+ -->/g)].map(m => Number(m[1]))}));
   const highest = Math.max(0, ...numbered.flatMap(x => x.numbers));
   const concurrent = n === highest && numbered.every(x => !x.numbers.includes(n) || commentClass(x.c) === "start");
+  if (n > highest + 1)
+    throw Error(`review_number ${n} is too high; retry claim once with review_number ${highest + 1}`);
   if (n !== highest + 1 && !concurrent)
-    throw Error(`review_number ${n} is not the next review number; expected ${highest + 1}`);
+    throw Error(`review_number ${n} is not the next review number (${highest + 1}); the comments changed after the gates ran, so stop`);
 }
 
 // The review body and each inline comment body, with escaped markers written literally.
@@ -159,8 +163,13 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     try { before = await readComments(task, issue); }
     catch (error) {
       // Nothing is posted yet; the label lets the sweep retry a failed read.
+      // A projected list missing items fails the same way on every run, so it
+      // gets no label: the PR waits for its next push instead of looping the sweep.
       const message = String(error);
-      try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Comment read and pending label both failed"); }
+      if (!message.includes("returned a projected list")) {
+        try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); }
+        catch { throw Error(`${message}; the pending label could not be added either`); }
+      }
       throw Error(message);
     }
     checkReviewNumber(before, login, input.review_number);

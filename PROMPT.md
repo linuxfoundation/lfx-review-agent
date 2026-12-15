@@ -365,8 +365,8 @@ Never rename it: open pull requests carry it.
   at gate C and `head_sha` differs from the `commit_id` of the most recent
   own review that carries `<!-- lfx-review-agent:review -->` (use the list
   the approval guard fetched); and in Step 3.5, once this run owns the
-  review or when a comment read there fails, before or after the start
-  comment was posted.
+  review. The `claim` tool adds it itself when its comment read fails, so
+  add nothing after a `claim` error.
 - **Remove** it in Step 6 after the recap is written, then call
   `lfx_one_github_pulls_get`, and add it again if `head.sha` differs from
   `head_sha` or the read fails. Removing before the check means a push
@@ -1302,10 +1302,10 @@ new one, and so a concurrent firing can see an in-progress session (Step
    sentence.
 
 4. Before posting, the tool checks that `review_number` is
-   `next_review_number`, and posts nothing when it is not. If it rejects
-   `review_number` and names the expected number, call `claim` once more
-   with that number, `started` unchanged and the notice rewritten for it,
-   and use that number for the rest of the run. Then the tool verifies the
+   `next_review_number`, and posts nothing when it is not. Only when the
+   error says to retry, call `claim` once more with the number it gives,
+   `started` unchanged and the notice rewritten for that number, and use
+   that number for the rest of the run. Then the tool verifies the
    posting identity, rereads comments, and settles ownership by the
    first-line session marker. On `superseded`, stop.
    On `owner`, keep the returned

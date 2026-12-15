@@ -33,10 +33,15 @@ the reviewer's own `session` and `abandoned` markers, escaped or not. A claim
 may also reuse the highest number while every comment that carries it is
 still a start notice: a concurrent run read the same history, and the
 ownership check after posting supersedes the later notice. Any other number
-fails with the expected one, and nothing is posted; the reviewer retries
-once with that number. When the read itself fails, `claim` adds the pending
-label so the sweep retries, as it does when the read after posting fails.
-This read is separate
+fails, and nothing is posted. A number that is too high is a miscount, since
+history only adds numbers: the error gives the next number, and the reviewer
+retries once with it. A lower number can mean another run claimed or
+finished after this run's gates, so the error tells the reviewer to stop.
+
+When the read itself fails, `claim` adds the pending label so the sweep
+retries, as it does when the read after posting fails. A projected list
+missing items fails the same way on every run, so it gets no label and the
+PR waits for its next push. This read is separate
 from the ownership reread, because a notice with a wrong number would
 otherwise be on the PR before the check, where later runs count from it.
 
