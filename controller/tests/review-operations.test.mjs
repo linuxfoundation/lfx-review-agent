@@ -679,12 +679,26 @@ test("a miscount never claims past a running start", async () => {
   assert.deepEqual(await claimNumber(hung.call, 2), {status:"renumber", review_number:4});
 });
 
-test("a failed renumber rewrite leaves the pending label", async () => {
+test("a renumber rewrite is retried once, then leaves the pending label", async () => {
+  const retried = sandbox();
+  retried.comments.push({id:1, user, body:recap(1), created_at:earlier});
+  const edit = retried.tools.lfx_one_github_issues_update_comment;
+  let attempts = 0;
+  retried.tools.lfx_one_github_issues_update_comment = async args => { if (++attempts === 1) throw Error("502 Bad Gateway"); return edit(args); };
+  assert.deepEqual(await claimNumber(retried.call, 1), {status:"renumber", review_number:2});
+  assert.equal(attempts, 2);
+  supersededAs(retried.comments[1], 1);
+  assert.equal(retried.labels.size, 0);
+
   const {call, comments, labels, tools} = sandbox();
   comments.push({id:1, user, body:recap(1), created_at:earlier});
-  tools.lfx_one_github_issues_update_comment = async () => { throw Error("502 Bad Gateway"); };
-  await assert.rejects(claimNumber(call, 3), /502/);
+  attempts = 0;
+  tools.lfx_one_github_issues_update_comment = async () => { attempts++; throw Error("502 Bad Gateway"); };
+  await assert.rejects(claimNumber(call, 1), /502/);
+  assert.equal(attempts, 2);
   assert.equal(labels.has("pending"), true);
+  // The reused number has a finished review, so no sweep closes out this notice.
+  assert.ok(comments[1].body.startsWith(session(1).replace(earlier, started)));
 
   const both = sandbox();
   both.comments.push({id:1, user, body:recap(1), created_at:earlier});

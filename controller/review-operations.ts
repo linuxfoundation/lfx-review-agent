@@ -4,7 +4,7 @@
 import { agent, guildServiceTool, type Task } from "@guildai/agents-sdk";
 import { endpoints, LfxOneGithubTools as github } from "@guildai-services/linux-foundation~lfx-one-github";
 import { z } from "zod";
-import { commentClass, literalMarkers, markerText, overSizeLimit } from "./preflight.js";
+import { commentClass, literalMarkers, markerText, overSizeLimit, STALE_START_MS } from "./preflight.js";
 import { commentMetadata, listItems, prMetadata, reviewMetadata } from "./metadata.js";
 
 const inline = z.object({ path: z.string(), body: z.string() }).passthrough();
@@ -65,9 +65,6 @@ function markerNumber(body: string | undefined): number | undefined {
   if (found.length) return Math.max(...found.map(m => Number(m[1])));
 }
 
-// Gate B's hang limit: a start notice updated within it is a running review.
-const hangLimit = 45 * 60_000;
-
 // Checks review_number against the own comments posted before this run's
 // notice. The next number is one more than the highest marker number among
 // them. Reusing the highest number while every comment carrying it is a start
@@ -84,7 +81,7 @@ function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, sta
   if (n === next) return {verdict: "ok", next};
   if (n === next - 1 && numbered.every(x => x.k !== n || commentClass(x.c) === "start")) return {verdict: "concurrent", next};
   if (!numbered.every(x => Date.parse(x.c.created_at ?? "") < start)) return {verdict: "stale", next};
-  if (numbered.some(x => commentClass(x.c) === "start" && !(start - Date.parse(x.c.updated_at ?? x.c.created_at ?? "") > hangLimit)))
+  if (numbered.some(x => commentClass(x.c) === "start" && !(start - Date.parse(x.c.updated_at ?? x.c.created_at ?? "") > STALE_START_MS)))
     return {verdict: "concurrent", next};
   return {verdict: "renumber", next};
 }
@@ -189,14 +186,16 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     }
     const number = reviewNumber(rows.filter(c => c.user?.login === login && c.id < id), input.review_number, input.started);
     if (number.verdict === "renumber") {
-      // A notice left live under the wrong number would block later runs, so a
-      // failed rewrite leaves the pending label for the next sweep.
-      try {
-        await task.tools.lfx_one_github_issues_update_comment({ ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nThis start notice had the wrong review number; review ${number.next} follows.` });
-      } catch (error) {
-        const message = String(error);
-        try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Renumbering and pending label both failed"); }
-        throw Error(message);
+      // A notice left live under the wrong number would block later runs, so
+      // retry the rewrite once, then leave the pending label. A sweep closes
+      // out the notice only when its number has no published review.
+      const rewrite = { ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nThis start notice had the wrong review number; review ${number.next} follows.` };
+      try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch {
+        try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) {
+          const message = String(error);
+          try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Renumbering and pending label both failed"); }
+          throw Error(message);
+        }
       }
       return { status: "renumber", review_number: number.next };
     }
