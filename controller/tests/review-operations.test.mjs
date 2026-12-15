@@ -679,7 +679,7 @@ test("a miscount never claims past a running start", async () => {
   assert.deepEqual(await claimNumber(hung.call, 2), {status:"renumber", review_number:4});
 });
 
-test("a renumber rewrite is retried once, then leaves the pending label", async () => {
+test("a 5xx renumber rewrite failure is retried once, then leaves the pending label", async () => {
   const retried = sandbox();
   retried.comments.push({id:1, user, body:recap(1), created_at:earlier});
   const edit = retried.tools.lfx_one_github_issues_update_comment;
@@ -699,6 +699,14 @@ test("a renumber rewrite is retried once, then leaves the pending label", async 
   assert.equal(labels.has("pending"), true);
   // The reused number has a finished review, so no sweep closes out this notice.
   assert.ok(comments[1].body.startsWith(session(1).replace(earlier, started)));
+
+  const denied = sandbox();
+  denied.comments.push({id:1, user, body:recap(1), created_at:earlier});
+  attempts = 0;
+  denied.tools.lfx_one_github_issues_update_comment = async () => { attempts++; throw Error("403 Forbidden"); };
+  await assert.rejects(claimNumber(denied.call, 1), /403/);
+  assert.equal(attempts, 1);
+  assert.equal(denied.labels.has("pending"), true);
 
   const both = sandbox();
   both.comments.push({id:1, user, body:recap(1), created_at:earlier});

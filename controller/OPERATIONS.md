@@ -43,11 +43,15 @@ reads them: anywhere outside Markdown code, escaped or not.
   45-minute hang limit, a review is running, and the claim is superseded.
   Otherwise the reviewer's gates saw that history and it miscounted, so the
   tool returns `renumber` with the next number and the reviewer claims once
-  more. If rewriting the notice fails twice on this path, the tool adds the
-  pending label before it returns the error. A later sweep closes out the
-  notice only when its number has no published review. A notice that
-  reuses the number of a finished review stays a stale start: edit its
-  first line to `<!-- lfx-review-agent:superseded review=N -->` by hand.
+  more. The tool retries a 5xx rewrite failure once. If the rewrite still
+  fails, it adds the pending label before it returns the error. A later
+  sweep closes out the notice only when its number has no published
+  review. A notice that reuses the number of a finished review stays a
+  stale start: the PR shows a start notice for that number that never gets
+  a summary, and the run fails with the rewrite error. Replace the
+  notice's whole body by hand, as the tool would have:
+  `<!-- lfx-review-agent:superseded review=N -->` on the first line, then
+  one line saying the notice had the wrong review number.
 
 The check runs on the read after posting, so a failed read keeps its
 existing handling: the pending label, and the abandoned and stalled limits

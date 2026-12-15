@@ -187,15 +187,18 @@ async function operate(input: z.infer<typeof inputSchema>, task: OpsTask) {
     const number = reviewNumber(rows.filter(c => c.user?.login === login && c.id < id), input.review_number, input.started);
     if (number.verdict === "renumber") {
       // A notice left live under the wrong number would block later runs, so
-      // retry the rewrite once, then leave the pending label. A sweep closes
-      // out the notice only when its number has no published review.
+      // retry a 5xx rewrite failure once, then leave the pending label. A sweep
+      // closes out the notice only when its number has no published review.
       const rewrite = { ...target, comment_id: id, body: `<!-- lfx-review-agent:superseded review=${input.review_number} -->\nThis start notice had the wrong review number; review ${number.next} follows.` };
-      try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch {
-        try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) {
-          const message = String(error);
-          try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Renumbering and pending label both failed"); }
-          throw Error(message);
-        }
+      let failure: string | undefined;
+      try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
+      if (failure && /\b5\d\d\b/.test(failure)) {
+        failure = undefined;
+        try { await task.tools.lfx_one_github_issues_update_comment(rewrite); } catch (error) { failure = String(error); }
+      }
+      if (failure) {
+        try { await task.tools.lfx_one_github_issues_add_labels({ ...issue, labels: [label] }); } catch { throw Error("Renumbering and pending label both failed"); }
+        throw Error(failure);
       }
       return { status: "renumber", review_number: number.next };
     }
