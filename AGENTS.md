@@ -15,6 +15,7 @@ webhook trigger runs before it calls the reviewer.
 | --- | --- |
 | `PROMPT.md` | The Native reviewer's instructions and review policy. |
 | `guild.yaml` | Guild manifest: the `lfx-one-github` integration and the reviewer’s GitHub tools and operations agent. |
+| `CLAUDE.md` | Imports `AGENTS.md` for Claude Code sessions that don't read `AGENTS.md` directly. Edit `AGENTS.md`, not this file. |
 | `README.md` | What the agent does, the system overview, and a short summary of each operator guide in `docs/`. |
 | `docs/index.md` | Architecture overview (the TechDocs home page). Update it when the run flow, gates, verdict rules or file layout change. |
 | `docs/*.md` (other pages) | Operator guides: releasing, onboarding and workspace variables, triggers, reviewer identity and credentials, documentation check, finding metadata, time source, test checklist. When a guide changes what its README summary says, update the summary too. |
