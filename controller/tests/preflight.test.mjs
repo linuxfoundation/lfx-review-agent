@@ -406,7 +406,7 @@ test("escaped marker text a review does not write there stays escaped", () => {
   const finding = (id) => `finding id=${id} severity=minor dimension=security topic=authz`;
   const kept = [
     `The diff adds ${esc(finding("r2-f8"))} to a template.`,
-    esc(finding("r1-f3")),
+    esc(finding("r3-f3")),
     esc(`session review=2 started=2026-11-30T12:00:00Z`),
     esc("finding-status id=r2-f1 status=resolved resolution=fixed"),
     esc("finding-status id=r1-f2 status=resolved resolution=declined"),
@@ -430,6 +430,8 @@ test("escaped marker text a review does not write there stays escaped", () => {
   assert.equal(literalMarkers(esc("review-of review=3"), { review: 2 }), null);
   // An inline comment: only its one finding marker, as its last line.
   assert.equal(literalMarkers(`[minor] T\n${esc(finding("r2-f1"))}\n`, { review: 2, inline: true }), `[minor] T\n${lit(finding("r2-f1"))}\n`);
+  // A finding re-posted with an earlier review's ID converts too.
+  assert.equal(literalMarkers(`[minor] T\n${esc(finding("r1-f3"))}`, { review: 2, inline: true }), `[minor] T\n${lit(finding("r1-f3"))}`);
   for (const comment of [`[minor] T\n${esc(finding("r2-f1"))}\nFix: x`, `[minor] T\n${esc("docs-reminder")}`,
     `[minor] T\n${esc(finding("r2-f9"))}\n${esc(finding("r2-f1"))}`, `${esc("review")}\n${esc(finding("r2-f1"))}`])
     assert.equal(literalMarkers(comment, { review: 2, inline: true }), null);

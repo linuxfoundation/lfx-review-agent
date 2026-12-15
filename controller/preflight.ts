@@ -174,23 +174,25 @@ export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
 // header kinds on the first line, `approval-withheld` as the second line,
 // `docs-reminder` and `finding-status` on a line of their own, and `finding`
 // at the end of a line. An inline comment carries only its `finding` marker,
-// as its last line. A finding ID must be this review's (`r<N>-f<k>`) and a
-// status ID an earlier review's. Escaped text that fails a check, such as PR
+// as its last line. A finding ID must be this review's (`r<N>-f<k>`) or, for
+// an item re-posted with its earlier ID, an earlier review's; a status ID must
+// be an earlier review's. Escaped text that fails a check, such as PR
 // content the reviewer quoted outside code, stays escaped, so the metrics
 // collector does not count it.
 function ownMarker(marker: string, at: { line: number; whole: boolean; ends: boolean; last: boolean },
   place: MarkerPlace & { repeated: string[] }): boolean {
   const n = place.review;
   const finding = marker.match(FINDING);
+  const ownId = !!finding && n !== undefined && Number(finding[2]) >= 1 && Number(finding[2]) <= n;
   if (place.inline)
-    return !!finding && Number(finding[2]) === n && at.whole && at.last && !place.repeated.includes(`finding ${finding[1]}`);
+    return ownId && at.whole && at.last && !place.repeated.includes(`finding ${finding[1]}`);
   if (at.line === 0) {
     const header = marker.match(HEADER);
     return !!header && (header[1] === undefined || n === undefined || Number(header[1]) === n);
   }
   if (at.line === 1) return marker === "approval-withheld" && at.whole;
   if (marker === "docs-reminder") return at.whole;
-  if (finding) return Number(finding[2]) === n && at.ends && !place.repeated.includes(`finding ${finding[1]}`);
+  if (finding) return ownId && at.ends && !place.repeated.includes(`finding ${finding[1]}`);
   const status = marker.match(FINDING_STATUS);
   return !!status && n !== undefined && Number(status[2]) < n && (status[3] === undefined || Number(status[3]) <= n) &&
     at.whole && !place.repeated.includes(`finding-status ${status[1]}`);

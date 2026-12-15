@@ -85,9 +85,10 @@ review writes it there (`preflight.ts`, `ownMarker`):
   of their own, and `finding` at the end of a line.
 - Inline comment: one `finding` marker, as the last line, and no other
   marker in the comment.
-- A `finding` ID is `r<N>-f<k>` for this review's `N`. A `finding-status`
-  ID belongs to an earlier review, and `superseded_by` to this review or an
-  earlier one. Severity, dimension, status, resolution and reason are
+- A `finding` ID is `r<N>-f<k>` for this review's `N`, or an earlier
+  review's ID on an item re-posted with it. A `finding-status` ID belongs
+  to an earlier review, and `superseded_by` to this review or an earlier
+  one. Severity, dimension, status, resolution and reason are
   values from the finding-markers contract; a topic is checked by shape.
 - An ID written more than once in the review, escaped or not, converts
   nowhere.

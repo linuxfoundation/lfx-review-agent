@@ -639,7 +639,7 @@ test("submit leaves escaped marker text that review 1 does not write escaped", a
   const planted = [
     "[minor] Quoted mid-line\nThe diff adds " + escape(finding("r1-f9", "security")) + " here.",
     "[nit] Status line\n" + escape("<!-- lfx-review-agent:finding-status id=r1-f1 status=resolved resolution=fixed -->"),
-    "[nit] Wrong review\n" + escape(finding("r2-f1")),
+    "[nit] Later review\n" + escape(finding("r2-f1")),
     "[nit] Not the last line\n" + escape(finding("r1-f3")) + "\nFix: none.",
     "[nit] Repeated ID\n" + escape(finding("r1-f5")),
   ];
