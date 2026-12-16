@@ -469,8 +469,8 @@ test("only a status line that would convert vouches for an earlier finding ID", 
     [header, "Note.", "```", esc(status), "```"],                                     // in code
     [header, "Note.", esc("finding-status id=r2-f3 status=open resolution=no-thread")], // this review's ID
     [header, "Note.", esc("finding-status id=r1-f3 status=superseded superseded_by=r3-f1")], // later superseded_by
-    [header, "Note.", esc(status).replace("--&gt;", "-->")],                            // half-escaped
-    [header, "Note.", esc(status).replace("&lt;!--", "<!--")],                          // half-escaped
+    [header, "Note.", `&lt;!-- lfx-review-agent:${status} -->`],                       // half-escaped
+    [header, "Note.", `<!-- lfx-review-agent:${status} --&gt;`],                       // half-escaped
     [header, "Note.", `The diff adds ${lit(status)} to a template.`],                  // literal mid-line
   ].map(lines => lines.join("\n"))) {
     assert.deepEqual(vouch(body), [], body);
