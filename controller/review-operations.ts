@@ -70,14 +70,15 @@ function markerNumber(body: string | undefined): number | undefined {
 // Checks review_number against the own comments posted before this run's
 // notice. The next number is one more than the highest marker number among
 // them. A start notice updated within gate B's hang limit is a running review,
-// so the claim is concurrent even with the next number. Reusing the highest
-// number while every comment carrying it is a start notice, one of them
-// running, is a concurrent claim too. Any other number is wrong. When an
-// earlier numbered comment was created, or a summary updated, at or after
-// `started`, another run claimed or finished after the gates ran. When a
-// review is running, gate B should have stopped this run. Otherwise the gates
-// saw that history and the reviewer miscounted, so it may claim again with
-// the next number.
+// so the claim is concurrent even with the next number. When an earlier
+// numbered comment was created, or a summary updated, at or after `started`,
+// another run claimed or finished after the gates ran, so the claim is stale,
+// even with the next number: gate C stops a run whose gates saw such a
+// comment. Reusing the highest number while every comment carrying it is a
+// start notice, one of them running, is a concurrent claim too. Any other
+// number is wrong. When a review is running, gate B should have stopped this
+// run. Otherwise the gates saw that history and the reviewer miscounted, so
+// it may claim again with the next number.
 function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, started: string) {
   const numbered = earlier.flatMap(c => { const k = markerNumber(c.body); return k === undefined ? [] : [{c, k}]; });
   const next = Math.max(0, ...numbered.map(x => x.k)) + 1;
@@ -85,13 +86,13 @@ function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, sta
   const live = (c: z.infer<typeof commentMetadata>) => commentClass(c) === "start" &&
     !(start - Date.parse(c.updated_at ?? c.created_at ?? "") > STALE_START_MS);
   const running = numbered.some(x => live(x.c));
-  if (n === next) return {verdict: running ? "concurrent" : "ok", next};
+  const late = numbered.some(x => !(Date.parse(x.c.created_at ?? "") < start) ||
+    (commentClass(x.c) === "summary" && !(Date.parse(x.c.updated_at ?? x.c.created_at ?? "") < start)));
+  if (n === next) return {verdict: running ? "concurrent" : late ? "stale" : "ok", next};
   const reused = numbered.filter(x => x.k === n);
   if (n === next - 1 && reused.every(x => commentClass(x.c) === "start") && reused.some(x => live(x.c)))
     return {verdict: "concurrent", next};
-  if (numbered.some(x => !(Date.parse(x.c.created_at ?? "") < start) ||
-      (commentClass(x.c) === "summary" && !(Date.parse(x.c.updated_at ?? x.c.created_at ?? "") < start))))
-    return {verdict: "stale", next};
+  if (late) return {verdict: "stale", next};
   return {verdict: running ? "concurrent" : "renumber", next};
 }
 

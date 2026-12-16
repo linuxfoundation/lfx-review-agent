@@ -745,6 +745,21 @@ test("a claim whose number another run used after the gates is superseded", asyn
   assert.equal(labels.has("pending"), true);
 });
 
+test("a claim with the next number is superseded when another run finished after the gates", async () => {
+  // A hung start that gate B skipped finishes after the gates: the number is next, the history is not.
+  const {call, comments, labels} = sandbox();
+  comments.push({id:1, user, body:recap(1), created_at:earlier, updated_at:"2026-11-30T12:00:30Z"});
+  assert.deepEqual(await claimNumber(call, 2), {status:"superseded"});
+  assert.match(comments[1].body, /Another review started or finished/);
+  assert.equal(labels.has("pending"), true);
+
+  // A miscount that lands on the number after a run claimed and finished since the gates.
+  const counted = sandbox();
+  counted.comments.push({id:1, user, body:recap(1), created_at:earlier}, {id:2, user, body:recap(2), created_at:"2026-11-30T12:00:30Z"});
+  assert.deepEqual(await claimNumber(counted.call, 3), {status:"superseded"});
+  supersededAs(counted.comments[2], 3);
+});
+
 test("a claim that reuses a running start's number is superseded", async () => {
   const {call, comments} = sandbox();
   comments.push({id:1, user, body:recap(1), created_at:earlier},

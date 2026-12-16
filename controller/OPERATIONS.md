@@ -34,20 +34,25 @@ posted before the notice. The next number is one more than the highest
 reads them: anywhere outside Markdown code, escaped or not.
 
 A start notice updated within gate B's 45-minute hang limit is a running
-review.
+review. When an earlier numbered comment was created at or after `started`,
+or a summary was updated then, another run claimed or finished after the
+gates ran. Gate C stops a run whose gates saw such a comment, so this
+history is newer than the gates.
 
 - The next number: the claim goes on to the ownership check, unless a
-  review is running, in which case the claim is superseded.
+  review is running or another run claimed or finished after the gates, in
+  which case the claim is superseded. A hung run that finishes after the
+  gates changes the history without a running start, so the number alone
+  does not show that the gates saw it.
 - The highest number while every comment that carries it is a start notice
   and one of them is running: a concurrent run read the same history, and
   the claim is superseded. A start notice past the hang limit does not count
   as a concurrent run.
-- Any other number: when an earlier numbered comment was created at or
-  after `started`, or a summary was updated then, another run claimed or
-  finished after the gates ran, and the claim is superseded. When a review
-  is running, the claim is superseded. Otherwise the reviewer's gates saw
-  that history and it miscounted, so the tool returns `renumber` with the
-  next number and the reviewer claims once more.
+- Any other number: when another run claimed or finished after the gates,
+  the claim is superseded. When a review is running, the claim is
+  superseded. Otherwise the reviewer's gates saw that history and it
+  miscounted, so the tool returns `renumber` with the next number and the
+  reviewer claims once more.
 
 A miscount may hide the gate A cap of 10 auto-reviews as well, so before
 returning `renumber` the tool counts attempts the way Step 1.5 does. It
