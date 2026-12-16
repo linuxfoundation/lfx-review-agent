@@ -36,8 +36,11 @@ reads them: anywhere outside Markdown code, escaped or not.
 A start notice updated within gate B's 45-minute hang limit is a running
 review. When an earlier numbered comment was created at or after `started`,
 or a summary was updated then, another run claimed or finished after the
-gates ran. Gate C stops a run whose gates saw such a comment, so this
-history is newer than the gates.
+gates ran. A comment without `created_at` is dated by its `updated_at`.
+Gate C stops most runs whose gates saw such a comment. A run that skips
+gate C, such as `ready_for_review` or one after an `abandoned`, `stalled`
+or `too-large` comment, may have seen it and still be superseded; the
+pending label brings the sweep back to review it.
 
 - The next number: the claim goes on to the ownership check, unless a
   review is running or another run claimed or finished after the gates, in

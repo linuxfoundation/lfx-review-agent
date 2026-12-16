@@ -73,8 +73,11 @@ function markerNumber(body: string | undefined): number | undefined {
 // so the claim is concurrent even with the next number. When an earlier
 // numbered comment was created, or a summary updated, at or after `started`,
 // another run claimed or finished after the gates ran, so the claim is stale,
-// even with the next number: gate C stops a run whose gates saw such a
-// comment. Reusing the highest number while every comment carrying it is a
+// even with the next number. Gate C stops most runs whose gates saw such a
+// comment. A run that skipped gate C, such as `ready_for_review`, may have
+// seen it and still be superseded; the pending label brings the sweep back.
+// A comment without `created_at` is dated by `updated_at`, as `live` does.
+// Reusing the highest number while every comment carrying it is a
 // start notice, one of them running, is a concurrent claim too. Any other
 // number is wrong. When a review is running, gate B should have stopped this
 // run. Otherwise the gates saw that history and the reviewer miscounted, so
@@ -86,7 +89,7 @@ function reviewNumber(earlier: z.infer<typeof commentMetadata>[], n: number, sta
   const live = (c: z.infer<typeof commentMetadata>) => commentClass(c) === "start" &&
     !(start - Date.parse(c.updated_at ?? c.created_at ?? "") > STALE_START_MS);
   const running = numbered.some(x => live(x.c));
-  const late = numbered.some(x => !(Date.parse(x.c.created_at ?? "") < start) ||
+  const late = numbered.some(x => !(Date.parse(x.c.created_at ?? x.c.updated_at ?? "") < start) ||
     (commentClass(x.c) === "summary" && !(Date.parse(x.c.updated_at ?? x.c.created_at ?? "") < start)));
   if (n === next) return {verdict: running ? "concurrent" : late ? "stale" : "ok", next};
   const reused = numbered.filter(x => x.k === n);

@@ -760,6 +760,12 @@ test("a claim with the next number is superseded when another run finished after
   supersededAs(counted.comments[2], 3);
 });
 
+test("a comment without created_at is dated by updated_at", async () => {
+  const {call, comments} = sandbox();
+  comments.push({id:1, user, body:recap(1), updated_at:earlier});
+  assert.equal((await claimNumber(call, 2)).status, "owner");
+});
+
 test("a claim that reuses a running start's number is superseded", async () => {
   const {call, comments} = sandbox();
   comments.push({id:1, user, body:recap(1), created_at:earlier},
