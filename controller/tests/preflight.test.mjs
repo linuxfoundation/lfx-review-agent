@@ -14,6 +14,8 @@ import {
   latestReadyAt,
   login,
   readEvent,
+  repeatedIds,
+  statusIds,
 } from "../dist/preflight.js";
 const canSkipScope = (...args) => eligibility(...args).action === "proceed";
 
@@ -448,6 +450,30 @@ test("escaped marker text a review does not write there stays escaped", () => {
   for (const comment of [`[minor] T\n${esc(finding("r2-f1"))}\nFix: x`, `[minor] T\n${esc("docs-reminder")}`,
     `[minor] T\n${esc(finding("r2-f9"))}\n${esc(finding("r2-f1"))}`, `${esc("review")}\n${esc(finding("r2-f1"))}`])
     assert.equal(literalMarkers(comment, { review: 2, inline: true }), null);
+});
+
+test("only a status line that would convert vouches for an earlier finding ID", () => {
+  const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
+  const lit = (m) => `<!-- lfx-review-agent:${m} -->`;
+  const finding = esc("finding id=r1-f3 severity=minor dimension=security topic=authz");
+  const status = "finding-status id=r1-f3 status=open resolution=no-thread";
+  const header = `${esc("review")} ${esc("review-of review=2")}`;
+  const vouch = (body) => statusIds(body, 2, repeatedIds([body]));
+  assert.deepEqual(vouch([header, "Note.", esc(status)].join("\n")), ["r1-f3"]);
+  assert.deepEqual(vouch([header, "Note.", lit(status)].join("\n")), ["r1-f3"]);
+  for (const body of [
+    [header, "Note.", `The diff adds ${esc(status)} to a template.`],               // quoted mid-line
+    [header, "Note.", esc("finding-status id=r1-f3 status=open")],                   // malformed
+    [header, "Note.", esc("finding-status id=r1-f3 status=open resolution=no-thread"), esc(status)], // repeated
+    [header, esc(status)],                                                            // second line
+    [header, "Note.", "```", esc(status), "```"],                                     // in code
+    [header, "Note.", esc("finding-status id=r2-f3 status=open resolution=no-thread")], // this review's ID
+  ].map(lines => lines.join("\n"))) {
+    assert.deepEqual(vouch(body), [], body);
+    assert.equal(literalMarkers(`[minor] T\n${finding}`, { review: 2, inline: true, statuses: vouch(body) }), null);
+  }
+  assert.equal(literalMarkers(`[minor] T\n${finding}`, { review: 2, inline: true, statuses: vouch([header, "Note.", esc(status)].join("\n")) }),
+    `[minor] T\n${lit("finding id=r1-f3 severity=minor dimension=security topic=authz")}`);
 });
 
 test("only own reviews this run posted are repaired", () => {

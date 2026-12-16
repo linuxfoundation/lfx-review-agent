@@ -166,7 +166,7 @@ function claimResult(result: Record<string, unknown>, warnings: string[]) {
 // as PR content the reviewer quoted, stays escaped.
 function literalReview(r: z.infer<typeof review>, n: number | undefined): z.infer<typeof review> {
   const repeated = repeatedIds([r.body, ...(r.comments ?? []).map(c => c.body)]);
-  const statuses = statusIds(r.body);
+  const statuses = statusIds(r.body, n, repeated);
   const out = { ...r, body:literalMarkers(r.body, {review:n, repeated, statuses}) ?? r.body };
   if (r.comments) out.comments = r.comments.map(c => ({ ...c, body:literalMarkers(c.body, {review:n, inline:true, repeated, statuses}) ?? c.body }));
   return out;

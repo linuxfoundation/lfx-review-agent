@@ -104,9 +104,11 @@ review writes it there (`preflight.ts`, `ownMarker`):
 - Inline comment: one `finding` marker, as the last line, and no other
   marker in the comment.
 - A `finding` ID is `r<N>-f<k>` for this review's `N`, or an earlier
-  review's ID that the review body gives a `finding-status` line. A
-  follow-up writes a status line for every earlier ID, so this accepts an
-  item re-posted with its earlier ID. The tool does not check that the
+  review's ID that the review body gives a `finding-status` line. Only a
+  status line that would convert by the rules here counts, escaped or not:
+  a quoted fragment or a malformed status does not. A follow-up writes a
+  status line for every earlier ID, so this accepts an item re-posted with
+  its earlier ID. The tool does not check that the
   earlier ID was ever posted: it has no list of earlier inline comments.
   A `finding-status` ID belongs to an earlier review, and `superseded_by`
   to this review or an earlier one. `N` and `k` have no leading zero.
