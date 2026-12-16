@@ -189,7 +189,9 @@ export function statusIds(body: string | null | undefined, review: number | unde
   const ids: string[] = [];
   eachMarker(body ?? "", /(?:&lt;|<)!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--(?:&gt;|>)/g, (match, inner, at) => {
     const marker = inner.trim().slice("lfx-review-agent:".length);
-    if (ownStatus(marker, at, review, repeated)) ids.push(marker.match(FINDING_STATUS)![1]);
+    // Escaped on both sides or on neither: a half-escaped line never converts.
+    if (match.startsWith("&lt;") === match.endsWith("&gt;") && ownStatus(marker, at, review, repeated))
+      ids.push(marker.match(FINDING_STATUS)![1]);
     return match;
   });
   return ids;
