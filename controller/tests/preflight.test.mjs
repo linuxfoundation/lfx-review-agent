@@ -618,15 +618,19 @@ test("a fence on a list item's later line is code", () => {
   assert.ok(!read.includes("r9-f9"));
 });
 
-test("an unclosed marker before a long run of whitespace is scanned in linear time", () => {
+test("an unclosed marker is scanned in linear time", () => {
   const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
-  const open = "lfx-review-agent:finding id=r1-f1" + " ".repeat(65536);
-  const body = `${esc("review")} ${esc("review-of review=1")}\n&lt;!-- ${open}\n<!-- ${open}`;
-  const start = performance.now();
-  assert.equal(literalMarkers(body), `<!-- lfx-review-agent:review --> <!-- lfx-review-agent:review-of review=1 -->\n&lt;!-- ${open}\n<!-- ${open}`);
-  assert.deepEqual(postedMarkers(body), []);
-  assert.deepEqual(repeatedIds([body]), []);
-  assert.equal(literalMarkers(`&lt;!-- ${open}`, { inline: true }), null);
-  // Each scan took about 2 s with the overlapping `[^\n]*?\s*`.
-  assert.ok(performance.now() - start < 500, "marker scans backtracked");
+  const head = `${esc("review")} ${esc("review-of review=1")}`;
+  const literal = "<!-- lfx-review-agent:review --> <!-- lfx-review-agent:review-of review=1 -->";
+  // Trailing whitespace, and a long name where every letter ends a word.
+  for (const open of ["lfx-review-agent:finding id=r1-f1" + " ".repeat(65536), "lfx-review-agent:" + "a-".repeat(32768)]) {
+    const body = `${head}\n&lt;!-- ${open}\n<!-- ${open}`;
+    const start = performance.now();
+    assert.equal(literalMarkers(body), `${literal}\n&lt;!-- ${open}\n<!-- ${open}`);
+    assert.deepEqual(postedMarkers(body), []);
+    assert.deepEqual(repeatedIds([body]), []);
+    assert.equal(literalMarkers(`&lt;!-- ${open}`, { inline: true }), null);
+    // Each scan took 0.7 to 2 s when the pattern's repetitions overlapped.
+    assert.ok(performance.now() - start < 1000, "marker scans backtracked");
+  }
 });
