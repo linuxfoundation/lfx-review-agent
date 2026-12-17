@@ -21,9 +21,11 @@ webhook trigger runs before it calls the reviewer.
 | `docs/*.md` (other pages) | Operator guides: releasing, onboarding and workspace variables, triggers, reviewer identity and credentials, documentation check, finding metadata, time source, test checklist. When a guide changes what its README summary says, update the summary too. |
 | `scripts/onboard-repo.sh` | Creates a repository's webhook triggers (onboarding step 4). |
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule from the webhook triggers. |
+| `scripts/onboarded-repos.sh` | Prints the onboarded repositories, by the same rule as the sweep; read-only. |
 | `scripts/re-review-trigger.sh` | Adds the `@lfx-one re-review` comment filter to existing re-review triggers and activates them. |
 | `controller/` | TypeScript pre-check and review operations agent; run `npm ci` and `npm test` in that directory. |
 | `scripts/test-sweep-trigger.py` | Offline sweep test; run with `python3`. |
+| `scripts/test-onboarded-repos.py` | Offline `onboarded-repos.sh` test; run with `python3`. |
 | `scripts/release.sh` | Checks versions and publishes the three agents; the Release workflow runs it. |
 | `scripts/test-release.sh` | Offline `release.sh` test with a stub `guild`; run with `bash` after changing `release.sh`. |
 | `.github/workflows/release.yml` | Release workflow: publishes the agents when a maintainer publishes a GitHub release. |

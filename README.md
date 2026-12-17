@@ -159,7 +159,8 @@ controller: `opened`, `synchronize`, `ready_for_review`, and a re-review
 comment trigger with a Guild comment filter. One time trigger per
 workspace runs the sweep. `scripts/onboard-repo.sh`,
 `scripts/sweep-trigger.sh` and `scripts/re-review-trigger.sh` create and
-update them. [Triggers](docs/triggers.md) has the trigger table, the
+update them, and `scripts/onboarded-repos.sh` lists the onboarded
+repositories. [Triggers](docs/triggers.md) has the trigger table, the
 scripts and the comment filter.
 
 ## Reviewer identity and credentials

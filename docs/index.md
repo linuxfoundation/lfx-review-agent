@@ -219,6 +219,8 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/re-review-trigger.sh` | Adds the re-review comment filter to existing triggers. |
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule. |
 | `scripts/test-sweep-trigger.py` | Offline test for `sweep-trigger.sh`. |
+| `scripts/onboarded-repos.sh` | Prints the onboarded repositories. |
+| `scripts/test-onboarded-repos.py` | Offline test for `onboarded-repos.sh`. |
 | `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
 | `scripts/test-release.sh` | Offline test for `release.sh`. |
 | `README.md` | What the agent does, the system overview, and a summary of each operator guide. |

@@ -47,6 +47,16 @@ WS=<workspace-id> scripts/onboard-repo.sh lfx-v2-example-service lfx-v2-other-se
 guild trigger list --workspace <workspace-id> --limit 200
 ```
 
+To list the onboarded repositories, run `scripts/onboarded-repos.sh`. It
+prints one repository per line and changes nothing. A repository counts as
+onboarded when it has an active `synchronize` trigger for the Native
+reviewer, the controller or `REVIEW_AGENT`, the rule the sweep uses for its
+`repos` list.
+
+```bash
+WS=<workspace-id> scripts/onboarded-repos.sh
+```
+
 Without the `ready_for_review` trigger, a PR opened as a draft gets no
 review, and commits pushed
 while a PR is a draft are never reviewed, so an earlier approval stays in
