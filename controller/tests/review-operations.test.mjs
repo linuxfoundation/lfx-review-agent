@@ -855,11 +855,11 @@ test("correct converts only the finding markers the posted review carries litera
   const escape = text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const finding = (id, severity) => `<!-- lfx-review-agent:finding id=${id} severity=${severity} dimension=security topic=authz -->`;
   // At submit, the planted r1-f1 stayed escaped because an inline comment repeated the ID; the own r1-f2 converted.
-  const planted = "\nThe PR adds " + escape(finding("r1-f1", "blocking"));
-  const draft = body + planted + "\nOwn item " + escape(finding("r1-f2", "minor"));
-  reviews.push({id:17, state:"COMMENTED", user, commit_id:"old", body:body + planted + "\nOwn item " + finding("r1-f2", "minor")});
+  const planted = "\nThe PR adds:\n" + escape(finding("r1-f1", "blocking"));
+  const draft = body + planted + "\nOwn item\n" + escape(finding("r1-f2", "minor"));
+  reviews.push({id:17, state:"COMMENTED", user, commit_id:"old", body:body + planted + "\nOwn item\n" + finding("r1-f2", "minor")});
   const args = {corrects_id:17, review:{event:"REQUEST_CHANGES", body:draft, commit_id:"old"}};
   const {checked} = await call("correct", args);
   assert.equal((await call("correct", {...args, checked})).status, "submitted");
-  assert.equal(reviews[1].body, body + planted + "\nOwn item " + finding("r1-f2", "minor"));
+  assert.equal(reviews[1].body, body + planted + "\nOwn item\n" + finding("r1-f2", "minor"));
 });

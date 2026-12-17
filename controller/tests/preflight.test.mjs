@@ -14,6 +14,7 @@ import {
   latestReadyAt,
   login,
   readEvent,
+  postedMarkers,
   repeatedIds,
   statusIds,
 } from "../dist/preflight.js";
@@ -406,8 +407,14 @@ test("escaped marker text a review does not write there stays escaped", () => {
   const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
   const lit = (m) => `<!-- lfx-review-agent:${m} -->`;
   const finding = (id) => `finding id=${id} severity=minor dimension=security topic=authz`;
+  const gap = (id) => `finding id=${id} severity=minor dimension=documentation topic=docs-missing`;
   const kept = [
     `The diff adds ${esc(finding("r2-f8"))} to a template.`,
+    // Only a folded documentation gap's finding ends a line: not one at the
+    // end of prose, one ending another kind of list item, or a gap outside one.
+    `Quoted at the end ${esc(finding("r2-f7"))}`,
+    `- Not a gap ${esc(finding("r2-f6"))}`,
+    `Not a list item ${esc(gap("r2-f5"))}`,
     esc(finding("r3-f3")),
     esc(`session review=2 started=2026-11-30T12:00:00Z`),
     esc("finding-status id=r2-f1 status=resolved resolution=fixed"),
@@ -423,9 +430,9 @@ test("escaped marker text a review does not write there stays escaped", () => {
     "finding-status id=r1-f5 status=superseded superseded_by=r2-f1",
   ];
   const body = [`${esc("review")} ${esc("review-of review=2")}`, "Note.", ...kept,
-    `- \`FLAG\` is not in \`README.md\` ${esc(finding("r2-f2"))}`, ...converted.map(esc)].join("\n");
+    `- \`FLAG\` is not in \`README.md\` ${esc(gap("r2-f2"))}`, ...converted.map(esc)].join("\n");
   assert.equal(literalMarkers(body), [`${lit("review")} ${lit("review-of review=2")}`, "Note.", ...kept,
-    `- \`FLAG\` is not in \`README.md\` ${lit(finding("r2-f2"))}`, ...converted.map(lit)].join("\n"));
+    `- \`FLAG\` is not in \`README.md\` ${lit(gap("r2-f2"))}`, ...converted.map(lit)].join("\n"));
   // Without a review-of header there is no review number, so no finding converts.
   assert.equal(literalMarkers(`${esc("review")}\nNote.\n${esc(finding("r1-f1"))}`), `${lit("review")}\nNote.\n${esc(finding("r1-f1"))}`);
   // A header for another review number stays escaped.
@@ -442,11 +449,11 @@ test("escaped marker text a review does not write there stays escaped", () => {
     assert.equal(literalMarkers(`[minor] T\n${esc(finding(id))}`, { review: 2, inline: true, statuses: ["r1-f4"] }), null);
   const header = `${esc("review")} ${esc("review-of review=2")}`;
   const status = esc("finding-status id=r1-f3 status=open resolution=no-thread");
-  assert.equal(literalMarkers([header, "Note.", `- Item ${esc(finding("r1-f3"))}`, status].join("\n")),
-    [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${lit(finding("r1-f3"))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
+  assert.equal(literalMarkers([header, "Note.", `- Item ${esc(gap("r1-f3"))}`, status].join("\n")),
+    [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${lit(gap("r1-f3"))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
   for (const id of ["r1-f5", "r0-f1", "r01-f3"])
-    assert.equal(literalMarkers([header, "Note.", `- Item ${esc(finding(id))}`, status].join("\n")),
-      [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${esc(finding(id))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
+    assert.equal(literalMarkers([header, "Note.", `- Item ${esc(gap(id))}`, status].join("\n")),
+      [`${lit("review")} ${lit("review-of review=2")}`, "Note.", `- Item ${esc(gap(id))}`, lit("finding-status id=r1-f3 status=open resolution=no-thread")].join("\n"));
   for (const comment of [`[minor] T\n${esc(finding("r2-f1"))}\nFix: x`, `[minor] T\n${esc("docs-reminder")}`,
     `[minor] T\n${esc(finding("r2-f9"))}\n${esc(finding("r2-f1"))}`, `${esc("review")}\n${esc(finding("r2-f1"))}`])
     assert.equal(literalMarkers(comment, { review: 2, inline: true }), null);
@@ -478,6 +485,19 @@ test("only a status line that would convert vouches for an earlier finding ID", 
   }
   assert.equal(literalMarkers(`[minor] T\n${finding}`, { review: 2, inline: true, statuses: vouch([header, "Note.", esc(status)].join("\n")) }),
     `[minor] T\n${lit("finding id=r1-f3 severity=minor dimension=security topic=authz")}`);
+});
+
+test("the repeat, posted-marker and inline-count scans skip code as conversion does", () => {
+  const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
+  const lit = (m) => `<!-- lfx-review-agent:${m} -->`;
+  const finding = "finding id=r2-f1 severity=minor dimension=security topic=authz";
+  // A backtick before a fenced block and one after it are not a code span:
+  // conversion reads each run of lines between code blocks on its own.
+  const around = (marker, after) => ["a `b", "```", "code", "```", marker, "c `d", ...after].join("\n");
+  assert.deepEqual(repeatedIds([around(esc(finding), [esc(finding)])]), [`finding r2-f1`]);
+  assert.deepEqual(postedMarkers(around(lit(finding), [])), [finding]);
+  // An inline comment with a second marker converts neither.
+  assert.equal(literalMarkers(around(esc(finding.replace("r2-f1", "r2-f2")), [esc(finding)]), { review: 2, inline: true }), null);
 });
 
 test("only own reviews this run posted are repaired", () => {

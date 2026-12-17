@@ -99,8 +99,11 @@ review writes it there (`preflight.ts`, `ownMarker`):
 
 - Review body, first line: `review`, `review-of` with this review's
   number, `too-large` and `excluded`. Second line: `approval-withheld`.
-- Review body, later lines: `docs-reminder` and `finding-status` on a line
-  of their own, and `finding` at the end of a line.
+- Review body, later lines: `docs-reminder`, `finding-status` and
+  `finding` on a line of their own, and a folded documentation gap's
+  `finding` at the end of a list item. A folded gap's marker is always
+  `severity=minor dimension=documentation topic=docs-missing`, so a
+  `finding` with other values at the end of prose stays escaped.
 - Inline comment: one `finding` marker, as the last line, and no other
   marker in the comment.
 - A `finding` ID is `r<N>-f<k>` for this review's `N`, or an earlier
@@ -115,14 +118,16 @@ review writes it there (`preflight.ts`, `ownMarker`):
   Severity, dimension, status, resolution and reason are values from the
   finding-markers contract; a topic is checked by shape.
 - An ID written more than once in the review, escaped or not, converts
-  nowhere.
+  nowhere. The repeat check sets Markdown code aside exactly as
+  conversion does, so a code span can't hide one copy from it.
 
 Any other escaped marker text stays escaped. A planted marker that passes
 every check still converts: a valid `r<N>-f<k>` line for this review
-quoted as the last line of an inline comment, or an earlier ID quoted
-together with a matching status line in the body. For that case the prompt
-has the reviewer quote marker text in a code span, without its `<!--` and
-`-->`.
+quoted as the last line of an inline comment or on a line of its own in
+the body, a folded gap marker for this review quoted at the end of a list
+item, or an earlier ID quoted together with a matching status line in the
+body. For that case the prompt has the reviewer quote marker text in a
+code span, without its `<!--` and `-->`.
 
 `correct` sends no inline comments, so it cannot tell an ID that the
 original review's inline comments repeat either. It converts a `finding` or

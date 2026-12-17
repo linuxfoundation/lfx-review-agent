@@ -152,7 +152,13 @@ const FINDING_STATUS = new RegExp(String.raw`^finding-status id=(r([1-9]\d*)-f[1
   String.raw`resolved resolution=(?:fixed|code-gone|maintainer-dismissed)|(?:partial|open) resolution=(?:` +
   String.raw`(?:declined|deferred) reason=(?:incorrect|by-design|out-of-scope|ticket|not-worth-it|unspecified)|replied|no-response|no-thread))$`);
 const HEADER = /^(?:review|too-large|review-of review=(\d+)|excluded rule=[^<>\s]+)$/;
-const AGENT_MARKER = /<!--\s*lfx-review-agent:([a-z-]+)\b([^\n]*?)\s*-->/g;
+// Agent markers for `eachMarker`: escaped, literal or half-escaped (ANY), or
+// literal only (LITERAL). The group is the marker text inside `<!--`/`-->`.
+const ANY_MARKER = /(?:&lt;|<)!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--(?:&gt;|>)/g;
+const LITERAL_MARKER = /<!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)-->/g;
+// A folded documentation gap's `finding` marker values (PROMPT.md, "Folded
+// documentation gaps"): the only `finding` that ends a line of prose.
+const FOLDED_GAP = / severity=minor dimension=documentation topic=docs-missing$/;
 // Where an escaped marker sits: the review it belongs to (`review`, read from
 // the body's `review-of` header when not given), whether the body is an inline
 // comment, the finding IDs written more than once in the whole review, and the
@@ -162,14 +168,25 @@ const AGENT_MARKER = /<!--\s*lfx-review-agent:([a-z-]+)\b([^\n]*?)\s*-->/g;
 // `finding` and `finding-status` markers the posted review already carries
 // literally; only those convert.
 export type MarkerPlace = { review?: number; inline?: boolean; repeated?: string[]; statuses?: string[]; repair?: boolean; posted?: string[] };
+// The markers matching `pattern` outside Markdown code, found with the same
+// code boundaries as conversion (`eachMarker`), as `ownMarker` sees them
+// (`finding id=...`).
+function markersIn(body: string | null | undefined, pattern: RegExp): string[] {
+  const found: string[] = [];
+  eachMarker(body ?? "", pattern, (match, inner) => {
+    found.push(inner.trim().slice("lfx-review-agent:".length));
+    return match;
+  });
+  return found;
+}
 // The `finding` and `finding-status` IDs that occur more than once, outside
 // Markdown code and escaped or not, across the bodies of one review.
 export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
   const seen: string[] = [], repeated: string[] = [];
   for (const body of bodies)
-    for (const [, kind, params] of markerText(body).matchAll(AGENT_MARKER)) {
-      const id = params.match(/^ id=(r[1-9]\d*-f[1-9]\d*)\b/)?.[1];
-      if (!id || (kind !== "finding" && kind !== "finding-status")) continue;
+    for (const marker of markersIn(body, ANY_MARKER)) {
+      const [, kind, id] = marker.match(/^(finding|finding-status) id=(r[1-9]\d*-f[1-9]\d*)\b/) ?? [];
+      if (!id) continue;
       const key = `${kind} ${id}`;
       if (seen.includes(key)) repeated.push(key); else seen.push(key);
     }
@@ -178,16 +195,14 @@ export function repeatedIds(bodies: (string | null | undefined)[]): string[] {
 // The `finding` and `finding-status` markers a body carries literally, outside
 // Markdown code, as `ownMarker` sees them (`finding id=...`).
 export function postedMarkers(body: string | null | undefined): string[] {
-  const code = codeLines(body ?? "");
-  const text = (body ?? "").split("\n").filter((_, i) => !code[i]).join("\n").replace(new RegExp(INLINE_SPAN, "g"), " ");
-  return [...text.matchAll(AGENT_MARKER)].filter(m => m[1] === "finding" || m[1] === "finding-status").map(m => (m[1] + m[2]).trim());
+  return markersIn(body, LITERAL_MARKER).filter(m => ["finding", "finding-status"].includes(m.match(/^[a-z-]+/)![0]));
 }
 // The IDs that review `review`'s body gives a `finding-status` line, escaped or
 // not: only status markers that would convert there (see ownStatus), so a
 // quoted or malformed fragment cannot vouch for an earlier finding ID.
 export function statusIds(body: string | null | undefined, review: number | undefined, repeated: string[]): string[] {
   const ids: string[] = [];
-  eachMarker(body ?? "", /(?:&lt;|<)!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--(?:&gt;|>)/g, (match, inner, at) => {
+  eachMarker(body ?? "", ANY_MARKER, (match, inner, at) => {
     const marker = inner.trim().slice("lfx-review-agent:".length);
     // Escaped on both sides or on neither: a half-escaped line never converts.
     if (match.startsWith("&lt;") === match.endsWith("&gt;") && ownStatus(marker, at, review, repeated))
@@ -196,7 +211,7 @@ export function statusIds(body: string | null | undefined, review: number | unde
   });
   return ids;
 }
-type At = { line: number; whole: boolean; ends: boolean; last: boolean };
+type At = { line: number; whole: boolean; ends: boolean; bullet: boolean; last: boolean };
 // Whether `marker` is a `finding-status` line review `n` writes: on a line of
 // its own after the header lines, for an earlier review's ID, with
 // `superseded_by` from this review or an earlier one, and written once.
@@ -207,9 +222,9 @@ function ownStatus(marker: string, at: At, n: number | undefined, repeated: stri
 }
 // Whether an escaped marker is one this review writes, where it writes it: the
 // header kinds on the first line, `approval-withheld` as the second line,
-// `docs-reminder` and `finding-status` on a line of their own, and `finding`
-// at the end of a line. An inline comment carries only its `finding` marker,
-// as its last line. A finding ID must be this review's (`r<N>-f<k>`) or an
+// `docs-reminder`, `finding-status` and `finding` on a line of their own, and
+// a folded documentation gap's `finding` at the end of a list item. An inline
+// comment carries only its `finding` marker, as its last line. A finding ID must be this review's (`r<N>-f<k>`) or an
 // earlier review's that the review body gives a status line, as it does for an
 // item re-posted with its earlier ID; a status ID must be an earlier review's.
 // Escaped text that fails a check, such as PR content the reviewer quoted
@@ -228,13 +243,15 @@ function ownMarker(marker: string, at: At, place: MarkerPlace & { repeated: stri
   }
   if (at.line === 1) return marker === "approval-withheld" && at.whole;
   if (marker === "docs-reminder") return at.whole;
-  if (finding) return ownId && at.ends && !place.repeated.includes(`finding ${finding[1]}`);
+  if (finding) return ownId && (at.whole || (at.ends && at.bullet && FOLDED_GAP.test(marker))) &&
+    !place.repeated.includes(`finding ${finding[1]}`);
   return ownStatus(marker, at, n, place.repeated);
 }
 // `body` with each match of `pattern` outside Markdown code replaced by what
 // `visit` returns for it, given the marker text (`inner`, the pattern's second
 // group) and where it sits: its line, whether it ends the line or is the whole
-// line, and whether that is the last non-blank line. Inline code spans are
+// line, whether the line is a list item, and whether that is the last
+// non-blank line. Inline code spans are
 // matched first (the pattern's first group) and left alone.
 function eachMarker(body: string, pattern: RegExp, visit: (match: string, inner: string, at: At) => string): string {
   const lines = body.split("\n");
@@ -252,7 +269,8 @@ function eachMarker(body: string, pattern: RegExp, visit: (match: string, inner:
       const end = text.indexOf("\n", offset + match.length);
       const ends = text.slice(offset + match.length, end < 0 ? undefined : end).trim() === "";
       const line = start + (before.match(/\n/g)?.length ?? 0);
-      return visit(match, inner, { line, ends, whole: ends && text.slice(lineStart, offset).trim() === "", last: line === last });
+      const lead = text.slice(lineStart, offset);
+      return visit(match, inner, { line, ends, whole: ends && lead.trim() === "", bullet: /^\s*[-*+]\s/.test(lead), last: line === last });
     }));
     run = [];
   };
@@ -281,7 +299,7 @@ export function literalMarkers(body: string | null | undefined, place: MarkerPla
   const where = { review, inline: place.inline, repeated, statuses: place.statuses ?? statusIds(body, review, repeated),
     repair: place.repair, posted: place.posted };
   // An inline comment carries one marker; with more, none is its own.
-  if (place.inline && [...read.matchAll(AGENT_MARKER)].length !== 1) return null;
+  if (place.inline && markersIn(body, ANY_MARKER).length !== 1) return null;
   const fixed = eachMarker(body, /&lt;!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--&gt;/g, (match, inner, at) =>
     ownMarker(inner.trim().slice("lfx-review-agent:".length), at, where) ? `<!--${inner}-->` : match);
   return fixed === body ? null : fixed;
