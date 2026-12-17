@@ -617,3 +617,16 @@ test("a fence on a list item's later line is code", () => {
   assert.ok(read.includes(`<!-- lfx-review-agent:${status} -->`));
   assert.ok(!read.includes("r9-f9"));
 });
+
+test("an unclosed marker before a long run of whitespace is scanned in linear time", () => {
+  const esc = (m) => `&lt;!-- lfx-review-agent:${m} --&gt;`;
+  const open = "lfx-review-agent:finding id=r1-f1" + " ".repeat(65536);
+  const body = `${esc("review")} ${esc("review-of review=1")}\n&lt;!-- ${open}\n<!-- ${open}`;
+  const start = performance.now();
+  assert.equal(literalMarkers(body), `<!-- lfx-review-agent:review --> <!-- lfx-review-agent:review-of review=1 -->\n&lt;!-- ${open}\n<!-- ${open}`);
+  assert.deepEqual(postedMarkers(body), []);
+  assert.deepEqual(repeatedIds([body]), []);
+  assert.equal(literalMarkers(`&lt;!-- ${open}`, { inline: true }), null);
+  // Each scan took about 2 s with the overlapping `[^\n]*?\s*`.
+  assert.ok(performance.now() - start < 500, "marker scans backtracked");
+});

@@ -154,8 +154,8 @@ const FINDING_STATUS = new RegExp(String.raw`^finding-status id=(r([1-9]\d*)-f[1
 const HEADER = /^(?:review|too-large|review-of review=(\d+)|excluded rule=[^<>\s]+)$/;
 // Agent markers for `eachMarker`: escaped, literal or half-escaped (ANY), or
 // literal only (LITERAL). The group is the marker text inside `<!--`/`-->`.
-const ANY_MARKER = /(?:&lt;|<)!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--(?:&gt;|>)/g;
-const LITERAL_MARKER = /<!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)-->/g;
+const ANY_MARKER = /(?:&lt;|<)!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?(?:\n\s*)?)--(?:&gt;|>)/g;
+const LITERAL_MARKER = /<!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?(?:\n\s*)?)-->/g;
 // A folded documentation gap's `finding` marker values (PROMPT.md, "Folded
 // documentation gaps"): the only `finding` that ends a line of prose.
 const FOLDED_GAP = / severity=minor dimension=documentation topic=docs-missing$/;
@@ -300,7 +300,7 @@ export function literalMarkers(body: string | null | undefined, place: MarkerPla
     repair: place.repair, posted: place.posted };
   // An inline comment carries one marker; with more, none is its own.
   if (place.inline && markersIn(body, ANY_MARKER).length !== 1) return null;
-  const fixed = eachMarker(body, /&lt;!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?\s*)--&gt;/g, (match, inner, at) =>
+  const fixed = eachMarker(body, /&lt;!--(\s*lfx-review-agent:[a-z-]+\b[^\n]*?(?:\n\s*)?)--&gt;/g, (match, inner, at) =>
     ownMarker(inner.trim().slice("lfx-review-agent:".length), at, where) ? `<!--${inner}-->` : match);
   return fixed === body ? null : fixed;
 }
