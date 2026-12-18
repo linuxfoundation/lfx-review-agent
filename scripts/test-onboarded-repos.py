@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory() as directory:
     # the script makes none.
     (tmp / "guild").write_text(
         '#!/bin/sh\n'
+        '[ -z "$GUILD_FAIL" ] || exit 1\n'
         'if [ "$4" != list ]; then echo "$@" >> "$FIXTURES/writes"; exit 1; fi\n'
         'while [ $# -gt 0 ]; do [ "$1" = --offset ] && cat "$FIXTURES/page-$2"; shift; done\n')
     (tmp / "guild").chmod(0o755)
@@ -49,4 +50,14 @@ with tempfile.TemporaryDirectory() as directory:
     assert "linuxfoundation/other" in out.splitlines(), out
     assert subprocess.run(["bash", str(script), "--apply"], env=env,
                           capture_output=True).returncode == 2
+    # A failed trigger read stops every script that sources scripts/lib/triggers.sh,
+    # instead of acting on a partial trigger list.
+    env["GUILD_FAIL"] = "1"
+    for name, args in [("onboarded-repos.sh", []), ("sweep-trigger.sh", ["--apply"]),
+                       ("onboard-repo.sh", ["example"]), ("re-review-trigger.sh", ["--apply"])]:
+        run = subprocess.run(["bash", str(script.with_name(name)), *args], env=env,
+                             capture_output=True, text=True)
+        assert run.returncode != 0 and run.stdout == "", (name, run)
+    assert not (tmp / "writes").exists()
 print("PASS: lists active synchronize repositories across every page, read-only")
+print("PASS: a failed trigger read stops every script that lists triggers")

@@ -17,9 +17,12 @@
 # reviews on `@lfx-one re-review` comments.
 set -euo pipefail
 
+# Sets REVIEWER and CONTROLLER; defines all_triggers.
+# shellcheck source-path=SCRIPTDIR source=lib/triggers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/triggers.sh"
 # Webhook triggers target the controller. The reviewer's old webhook
 # triggers are left alone: activating one would start a second review.
-AGENT=linux-foundation~lfx-review-controller
+AGENT=$CONTROLLER
 # Keep in sync with RE_REVIEW_FILTER in scripts/onboard-repo.sh.
 RE_REVIEW_FILTER='^\s*@lfx-one\s+re-review\b'
 
@@ -32,17 +35,7 @@ case "${1-}" in
 esac
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
-# Read every page of the workspace's triggers into one JSON array.
-PAGE=100
-all="[]"
-offset=0
-while :; do
-  page=$(guild --mode json trigger list --workspace "$WS" \
-    --limit "$PAGE" --offset "$offset")
-  all=$(printf '%s\n%s' "$all" "$page" | jq -c -s '.[0] + .[1].items')
-  [ "$(jq -r '.pagination.has_more' <<<"$page")" = true ] || break
-  offset=$((offset + PAGE))
-done
+all=$(all_triggers)
 
 # One line per re-review trigger: id, repo, has filter, active, repo
 # still onboarded (has an active synchronize trigger).

@@ -20,8 +20,10 @@
 # Never write the repository list to a file in this repository.
 set -euo pipefail
 
-AGENT=linux-foundation~lfx-review-agent
-CONTROLLER=linux-foundation~lfx-review-controller
+# Sets REVIEWER and CONTROLLER; defines all_triggers and onboarded_repos.
+# shellcheck source-path=SCRIPTDIR source=lib/triggers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/triggers.sh"
+AGENT=$REVIEWER
 SOURCE_AGENT=${REVIEW_AGENT:-$AGENT}
 NAME="lfx-review-agent sweep"
 # Four runs an hour. Each run reviews at most one PR (PROMPT.md, Step 0.3).
@@ -38,27 +40,9 @@ case "${1-}" in
 esac
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
-# Read every page of the workspace's triggers into one JSON array.
-PAGE=100
-all="[]"
-offset=0
-while :; do
-  page=$(guild --mode json trigger list --workspace "$WS" \
-    --limit "$PAGE" --offset "$offset")
-  all=$(printf '%s\n%s' "$all" "$page" | jq -c -s '.[0] + .[1].items')
-  [ "$(jq -r '.pagination.has_more' <<<"$page")" = true ] || break
-  offset=$((offset + PAGE))
-done
-
-input=$(jq -c --arg ag "$AGENT" --arg controller "$CONTROLLER" --arg selected "$SOURCE_AGENT" '
-  [.[] | select(.type == "webhook" and .deactivated_at == null
-    and .event_type == "pull_request" and .action == "synchronize"
-    and (.agent.full_name == $ag or .agent.full_name == $controller
-      or .agent.full_name == $selected))
-    | .service_config.repo
-    | select(test("^linuxfoundation/[A-Za-z0-9._-]+$"))]
-  | unique
-  | {lfx_review_agent_event: "sweep", repos: .}' <<<"$all")
+all=$(all_triggers)
+input=$(onboarded_repos <<<"$all" |
+  jq -c '{lfx_review_agent_event: "sweep", repos: .}')
 count=$(jq '.repos | length' <<<"$input")
 
 ids=$(jq -r --arg ag "$AGENT" --arg n "$NAME" \

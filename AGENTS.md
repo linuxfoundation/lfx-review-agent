@@ -22,6 +22,7 @@ webhook trigger runs before it calls the reviewer.
 | `scripts/onboard-repo.sh` | Creates a repository's webhook triggers (onboarding step 4). |
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule from the webhook triggers. |
 | `scripts/onboarded-repos.sh` | Prints the onboarded repositories, by the same rule as the sweep; read-only. |
+| `scripts/lib/triggers.sh` | Trigger paging and the onboarded-repository rule, sourced by the four trigger scripts. |
 | `scripts/re-review-trigger.sh` | Adds the `@lfx-one re-review` comment filter to existing re-review triggers and activates them. |
 | `controller/` | TypeScript pre-check and review operations agent; run `npm ci` and `npm test` in that directory. |
 | `scripts/test-sweep-trigger.py` | Offline sweep test; run with `python3`. |

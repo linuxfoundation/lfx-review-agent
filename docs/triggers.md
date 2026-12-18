@@ -50,8 +50,8 @@ guild trigger list --workspace <workspace-id> --limit 200
 To list the onboarded repositories, run `scripts/onboarded-repos.sh`. It
 prints one repository per line and changes nothing. A repository counts as
 onboarded when it has an active `synchronize` trigger for the Native
-reviewer, the controller or `REVIEW_AGENT`, the rule the sweep uses for its
-`repos` list.
+reviewer, the controller or `REVIEW_AGENT`. The sweep builds its `repos` list
+with the same rule: both scripts source `scripts/lib/triggers.sh`.
 
 ```bash
 WS=<workspace-id> scripts/onboarded-repos.sh

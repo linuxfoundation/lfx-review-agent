@@ -26,11 +26,14 @@ TRIGGERS=(
   "issue_comment created re-review comment"
 )
 
-AGENT=linux-foundation~lfx-review-controller
-# Webhook triggers that call the reviewer directly. A repository event that
-# still has an active one is skipped, so it never gets two reviews; move it
-# with controller/README.md, "Pilot replacement and rollback".
-REVIEWER=linux-foundation~lfx-review-agent
+# Sets REVIEWER and CONTROLLER; defines all_triggers.
+# shellcheck source-path=SCRIPTDIR source=lib/triggers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/triggers.sh"
+AGENT=$CONTROLLER
+# Webhook triggers for REVIEWER call the reviewer directly. A repository
+# event that still has an active one is skipped, so it never gets two
+# reviews; move it with controller/README.md, "Pilot replacement and
+# rollback".
 # The issue_comment trigger gets this Guild comment filter, so only a
 # comment that starts with `@lfx-one re-review` starts a session. Without
 # it, every comment starts a model run. Keep in sync with
@@ -57,19 +60,9 @@ for arg in "$@"; do
   [[ " ${repos[*]-} " == *" $repo "* ]] || repos+=("$repo")
 done
 
-# Read every page of the workspace's triggers into one JSON array.
-PAGE=100
-existing="[]"
-offset=0
-while :; do
-  page=$(guild --mode json trigger list --workspace "$WS" \
-    --limit "$PAGE" --offset "$offset")
-  existing=$(printf '%s\n%s' "$existing" "$page" | jq -c -s '.[0] + [.[1].items[]
-    | {repo: .service_config.repo, event: .event_type, action, agent: .agent.full_name,
-       active: (.deactivated_at == null)}]')
-  [ "$(jq -r '.pagination.has_more' <<<"$page")" = true ] || break
-  offset=$((offset + PAGE))
-done
+existing=$(all_triggers | jq -c '[.[]
+  | {repo: .service_config.repo, event: .event_type, action, agent: .agent.full_name,
+     active: (.deactivated_at == null)}]')
 
 for repo in "${repos[@]}"; do
   for t in "${TRIGGERS[@]}"; do
