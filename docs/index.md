@@ -220,8 +220,8 @@ pushes. The engineering-metrics collector reads them; see
 | `scripts/sweep-trigger.sh` | Sets the sweep trigger's repository list and schedule. |
 | `scripts/test-sweep-trigger.py` | Offline test for `sweep-trigger.sh`. |
 | `scripts/onboarded-repos.sh` | Prints the onboarded repositories. |
-| `scripts/lib/triggers.sh` | Trigger paging and the onboarded-repository rule shared by the trigger scripts. |
-| `scripts/test-onboarded-repos.py` | Offline test for `onboarded-repos.sh`. |
+| `scripts/lib/triggers.sh` | Trigger paging for the trigger scripts, and the onboarded-repository rule that `onboarded-repos.sh` and `sweep-trigger.sh` share. |
+| `scripts/test-onboarded-repos.py` | Offline test for `onboarded-repos.sh` and for a failed page read in every script that sources `scripts/lib/triggers.sh`. |
 | `scripts/release.sh` | Checks the versions and publishes the operations agent, reviewer and controller in order. |
 | `scripts/test-release.sh` | Offline test for `release.sh`. |
 | `README.md` | What the agent does, the system overview, and a summary of each operator guide. |

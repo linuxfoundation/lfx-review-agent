@@ -29,12 +29,17 @@ with tempfile.TemporaryDirectory() as directory:
         (tmp / f"page-{number * 100}").write_text(
             json.dumps({"items": items, "pagination": {"has_more": has_more}}))
     # Any call other than `trigger list` is recorded, so the test can prove
-    # the script makes none.
+    # the script makes none. GUILD_FAIL fails every page read after the first.
     (tmp / "guild").write_text(
         '#!/bin/sh\n'
-        '[ -z "$GUILD_FAIL" ] || exit 1\n'
         'if [ "$4" != list ]; then echo "$@" >> "$FIXTURES/writes"; exit 1; fi\n'
-        'while [ $# -gt 0 ]; do [ "$1" = --offset ] && cat "$FIXTURES/page-$2"; shift; done\n')
+        'while [ $# -gt 0 ]; do\n'
+        '  if [ "$1" = --offset ]; then\n'
+        '    [ -n "$GUILD_FAIL" ] && [ "$2" != 0 ] && exit 1\n'
+        '    cat "$FIXTURES/page-$2"\n'
+        '  fi\n'
+        '  shift\n'
+        'done\n')
     (tmp / "guild").chmod(0o755)
     env = {**os.environ, "PATH": str(tmp) + os.pathsep + os.environ["PATH"],
            "WS": "offline", "FIXTURES": str(tmp)}
@@ -50,8 +55,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert "linuxfoundation/other" in out.splitlines(), out
     assert subprocess.run(["bash", str(script), "--apply"], env=env,
                           capture_output=True).returncode == 2
-    # A failed trigger read stops every script that sources scripts/lib/triggers.sh,
-    # instead of acting on a partial trigger list.
+    # A failed read of the second page stops every script that sources
+    # scripts/lib/triggers.sh, instead of acting on the first page alone.
     env["GUILD_FAIL"] = "1"
     for name, args in [("onboarded-repos.sh", []), ("sweep-trigger.sh", ["--apply"]),
                        ("onboard-repo.sh", ["example"]), ("re-review-trigger.sh", ["--apply"])]:
