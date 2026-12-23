@@ -13,14 +13,29 @@ CONTROLLER=linux-foundation~lfx-review-controller
 # Callers run it as `all=$(all_triggers)`, where bash turns `set -e` off, so
 # each step returns its own failure instead of printing a partial list.
 all_triggers() {
-  local page all="[]" offset=0 limit=100
+  local page count all="[]" offset=0 limit=100
   while :; do
     page=$(guild --mode json trigger list --workspace "$WS" \
       --limit "$limit" --offset "$offset") || return
+    count=$(jq -es 'select(length == 1) | .[0].items | arrays | length' <<<"$page") || {
+      echo "expected one trigger page with an items array at offset $offset" >&2
+      return 1
+    }
     all=$(printf '%s\n%s' "$all" "$page" |
       jq -c -s '.[0] + .[1].items') || return
-    [ "$(jq -r '.pagination.has_more' <<<"$page")" = true ] || break
-    offset=$((offset + limit))
+    case $(jq -c '.pagination.has_more' <<<"$page") in
+      false) break ;;
+      true)
+        if [ "$count" -eq 0 ]; then
+          echo "empty trigger page with more to read at offset $offset" >&2
+          return 1
+        fi ;;
+      *)
+        echo "invalid trigger pagination at offset $offset" >&2
+        return 1 ;;
+    esac
+    # Guild can return fewer triggers than the requested limit.
+    offset=$((offset + count))
   done
   printf '%s\n' "$all"
 }
